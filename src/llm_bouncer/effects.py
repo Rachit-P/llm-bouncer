@@ -69,13 +69,48 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
+def _settings_files(cwd: Optional[str]) -> List[Path]:
+    root = project_root(cwd)
+    return [Path.home() / ".claude" / "settings.json", root / ".claude" / "settings.json",
+            root / ".claude" / "settings.local.json"]
+
+
+# Every hook event llm-bouncer needs, and the command it runs. A failed tool call fires
+# PostToolUseFailure instead of PostToolUse: without it, an MCP error carrying a payload is never
+# labelled and a sandboxed command that exits non-zero keeps its changes to CI files.
+HOOKS = {
+    "UserPromptSubmit": "user-prompt",
+    "PreToolUse": "pre-tool-use",
+    "PostToolUse": "post-tool-use",
+    "PostToolUseFailure": "post-tool-use",
+}
+
+
+def hook_settings() -> Dict[str, Any]:
+    """The `hooks` block that runs llm-bouncer (what `setup` prints)."""
+    return {event: ([{"hooks": [{"type": "command", "command": f"llm-bouncer {cmd}"}]}] if event == "UserPromptSubmit"
+                    else [{"matcher": "*", "hooks": [{"type": "command", "command": f"llm-bouncer {cmd}"}]}])
+            for event, cmd in HOOKS.items()}
+
+
+def missing_hooks(cwd: Optional[str]) -> List[str]:
+    """Hook events in HOOKS that no settings file points at llm-bouncer."""
+    found = set()
+    for f in _settings_files(cwd):
+        hooks = _read_json(f).get("hooks")
+        if not isinstance(hooks, dict):
+            continue
+        for event, cmd in HOOKS.items():
+            pat = re.compile(r"\bllm[-_]bouncer(\.hooks)?\s+" + re.escape(cmd) + r"\b")
+            if pat.search(json.dumps(hooks.get(event))):
+                found.add(event)
+    return [e for e in HOOKS if e not in found]
+
+
 def sandbox_settings(cwd: Optional[str]) -> dict:
     """The merged `sandbox` settings Claude Code would use (user, then project, then local)."""
-    root = project_root(cwd)
-    files = [Path.home() / ".claude" / "settings.json", root / ".claude" / "settings.json",
-             root / ".claude" / "settings.local.json"]
     merged: Dict[str, Any] = {}
-    for f in files:
+    for f in _settings_files(cwd):
         sb = _read_json(f).get("sandbox")
         if not isinstance(sb, dict):
             continue

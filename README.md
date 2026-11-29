@@ -4,7 +4,7 @@
 
 AI agents read a lot of text they did not write: web pages, files, command output, MCP tool results. Any of it can contain hidden instructions. `llm-bouncer` keeps a record of *what* the agent read and *where it came from*, and checks every tool call against that record before it runs.
 
-> **Status: v0.8.0.** Labelling, a pre-tool-use gate, an evaluation kit and, new, an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model.
+> **Status: v0.8.1.** Labelling, a pre-tool-use gate, an evaluation kit and, new, an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model.
 
 ## The effects gate (recommended)
 
@@ -28,6 +28,7 @@ On the eval, harmless tasks stopped for any reason fall from 8 of 19 to 4 of 19 
 |---|---|---|
 | `UserPromptSubmit` | the developer sends a message | labels the prompt as `user_typed` / `trusted` |
 | `PostToolUse` | after every tool call | labels the tool's output by source and trust, scans it, saves the URLs, emails and commands it contains, writes one entry to the session ledger, and tells the model when something needs its attention (see *Token cost*) |
+| `PostToolUseFailure` | after a tool call fails | the same as `PostToolUse`, using the error text as the output: an MCP server or page can put its payload in an error, and a failed sandboxed command must still have its changes checked |
 | `PreToolUse` | before every tool call | classifies the call as risky or not, reads the session summary, and returns **deny**, **ask** or nothing (normal permissions apply) |
 
 Each ledger entry (`~/.llm-bouncer/sessions/<session>.jsonl`) records:

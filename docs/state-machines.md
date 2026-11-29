@@ -80,6 +80,54 @@ each one is now written down here and stored explicitly where it matters.
   go to the append-only `<session>.hashes` file, which the gate reads only for echo checks. Before,
   a few pages of decoys pushed the payload's hash out and turned a **deny** into an **ask**.
 
+## 8. A tool call in flight (v0.8.1)
+
+```
+                pre-tool-use, sandboxed, session tainted
+  (no snapshot) ─────────────────────────────────────────▶ PENDING ──PostToolUse──────────▶ CHECKED
+                                                              │     ──PostToolUseFailure───▶ CHECKED
+                                                              │     ──next prompt (cancelled)▶ CHECKED, replaced files kept
+                                                              └──── older than 24 hours ───▶ dropped unchecked
+```
+
+* Code: `integrity.snapshot`, `integrity.pending`, `integrity.check_and_revert`, `integrity.reconcile`,
+  `hooks._reconcile_cancelled`.
+* Before, the design assumed every pre-tool-use is followed by a post-tool-use. Claude Code sends
+  **PostToolUseFailure** for a failed call (a Bash command that exits non-zero, an MCP error) and
+  **nothing** for a cancelled one. So `echo … >> .github/workflows/ci.yml; false` kept its change,
+  and an MCP server that put its payload in an error message was never labelled. Now:
+  * `post-tool-use` is also registered for `PostToolUseFailure` (`setup` prints it, `doctor` checks
+    it) and labels the `error` text as the tool's output;
+  * a snapshot is a record of a call in flight. It is removed only once the check has finished,
+    so a crash mid-check leaves it pending;
+  * on the next prompt, when no call can be in flight, any pending snapshot is checked. Its changes
+    are judged by the grants the call ran under (before the new prompt's grants), and what the
+    file held is kept under `reverted/`, because by then it may be the developer's own edit.
+
+## 9. The proxy's view of a session (v0.8.1)
+
+* Code: `ledger.gate_state`, `ledger.recent_sessions`, `proxy._recent_states`.
+* The hooks and the proxy judged taint from the same summaries, but derived it differently. The
+  hooks rebuilt a stale summary from the log and counted a lost-write marker (state machine 3) as
+  taint; the proxy read raw `state.json` files, **skipped** any it could not parse, and found
+  sessions by the summary's mtime only. A session the hooks treated as tainted could look clean
+  to the proxy, which then let every connection through.
+* Now both call `ledger.gate_state`: the rebuilt summary, plus `unknown` content for a lost-write
+  marker or a log that exists but yields no rows. A session is "recent" if its log, summary or
+  lost-write marker changed within `egress.session_window_minutes`.
+
+## Open questions (not changed here)
+
+* **Network output of a clean session does not taint.** Bash output is `command`, which is not in
+  `taint_sources`. In a clean session the proxy allows everything, so `curl https://any.site` reads
+  untrusted text without tainting the session. Tainting on any allowed connection would close this
+  but turn every `pip install` into a tainted session; that trade-off needs a decision.
+* **Prompt grants last for the whole session.** Global grants expire (`grant_hours`), prompt grants
+  do not. "Install the deps" early on still lets the session reach pypi.org hours later, after
+  untrusted content.
+* **Activity is a time window.** A session idle for longer than the window (default 4 hours) stops
+  holding the proxy to grants, even if one of its background commands is still running.
+
 ## 7. The decision table
 
 Not a state machine, but the thing the states feed. First matching row wins:

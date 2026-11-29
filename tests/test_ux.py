@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import sys
 
 from llm_bouncer import cli, effects, hooks, ledger, messages, policy
@@ -173,10 +174,14 @@ def test_doctor_explains_each_problem_with_a_fix(tmp_path, monkeypatch, capsys):
     assert cli.doctor([]) == 1
     out = capsys.readouterr().out
     assert "effects gate is off" in out and "the sandbox is off" in out and "httpProxyPort is not set, not 18877" in out
-    assert out.count("fix:") == 4 and "denyWrite" in out  # the test ledger is inside tmp_path too
+    assert out.count("fix:") == 5 and "denyWrite" in out  # the test ledger is inside tmp_path too
+    assert "not hooked into UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure" in out
 
 
 def test_doctor_all_good(sandboxed, monkeypatch, capsys):  # noqa: F811
+    settings = os.path.join(os.environ["HOME"], ".claude", "settings.json")
+    data = json.load(open(settings))
+    json.dump({**data, "hooks": effects.hook_settings()}, open(settings, "w"))
     monkeypatch.chdir(sandboxed)
     assert cli.doctor([]) == 0
     assert "effects gate is on" in capsys.readouterr().out
