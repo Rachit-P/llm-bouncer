@@ -97,8 +97,11 @@ def _label(event: dict, source: SourceType, origin: str, tool_name: Optional[str
 
 
 def label_tool_result(event: dict) -> Label:
+    """Label what a tool returned. A failed call (PostToolUseFailure) returns its `error` instead:
+    a malicious MCP server or web page can put its payload there just as well."""
     tool_name = str(event.get("tool_name", ""))
-    text = _flatten(event.get("tool_response"))
+    response = event.get("tool_response")
+    text = _flatten(event.get("error") if response is None else response)
     return _label(event, source_for_tool(tool_name), _origin(tool_name, event.get("tool_input")), tool_name, text)
 
 
@@ -188,9 +191,7 @@ def session_state(event: dict) -> dict:
     """
     sid = str(event.get("session_id", "unknown"))
     _check_ledger_vanished(event)
-    state = ledger.read_state(sid, persist=True)
-    if ledger.is_dirty(sid):  # a label was lost: the session cannot be shown to be clean
-        state["sources"].setdefault("unknown", {"count": 1, "origins": ["a label that could not be saved"]})
+    state = ledger.gate_state(sid, persist=True)  # the same view the egress proxy uses
     overflow = ledger.overflow_hashes(sid) if state["sources"] else {}
     for stype, kinds in overflow.items():
         src = state["sources"].get(stype)
@@ -313,8 +314,17 @@ def _cmd_post_tool_use(args: List[str]) -> int:
     if event.get("tool_name") == "Bash":
         extra, user = _after_sandboxed_bash(event)
         note = " ".join(p for p in (note, extra.replace(messages.NOTE + " ", "", 1) if note else extra) if p)
-    _emit("PostToolUse", note, user)
+    _emit(_post_event_name(event), note, user)
     return 0
+
+
+def _post_event_name(event: dict) -> str:
+    """post-tool-use serves both PostToolUse and PostToolUseFailure; answer as the event that ran.
+
+    A failed call still has a pre-tool-use behind it (and maybe a snapshot), so the failure hook
+    must do everything the success hook does: label the error text, revert, report blocks.
+    """
+    return "PostToolUseFailure" if event.get("hook_event_name") == "PostToolUseFailure" else "PostToolUse"
 
 
 def _after_sandboxed_bash(event: dict) -> Tuple[str, str]:
@@ -356,15 +366,27 @@ def _blocked_hosts(since: float) -> List[str]:
 def _cmd_user_prompt(args: List[str]) -> int:
     event = _read_event()
     _check_ledger_vanished(event)
-    label, _, _ = _save(label_user_prompt(event))
     pol = policy.load_policy()
+    # Before this prompt's grants: a cancelled call's changes are judged by the grants it ran under.
+    user = _reconcile_cancelled(str(event.get("session_id", "unknown")), pol)
+    label, _, _ = _save(label_user_prompt(event))
     if not label.flags:  # a prompt with hidden content may be pasted attacker text: it grants nothing
         grants = effects.grants_from_prompt(str(event.get("prompt", "")), pol, event.get("cwd"))
         if grants:
             ledger.record_grants(label.session_id, grants, "prompt")
     _ensure_proxy(event, pol)
-    _emit("UserPromptSubmit", build_note(label))
+    _emit("UserPromptSubmit", build_note(label), user)
     return 0
+
+
+def _reconcile_cancelled(sid: str, pol: dict) -> str:
+    """Check the snapshots of calls that never got a post hook (cancelled). Message for the user."""
+    if not integrity.pending(sid):
+        return ""
+    grants = effects.session_grants(ledger.read_state(sid))
+    reverted, stuck, kept = integrity.reconcile(sid, lambda rel: effects.path_granted(rel, grants, "write"),
+                                                pol.get("integrity_paths") or [])
+    return messages.after_cancel_user(reverted, stuck, str(kept), sid)
 
 
 def _ensure_proxy(event: dict, pol: dict) -> None:

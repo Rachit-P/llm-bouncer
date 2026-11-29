@@ -44,6 +44,8 @@ PreToolUse       ─ Bash in the sandbox behind our proxy?
                    other tools ─ v0.6 rules, an "ask" is lifted if a grant covers it
   (command runs)   every connection ─ proxy: clean session? allow. granted host? allow. else 403
 PostToolUse      ─ revert ungranted integrity changes; tell the model which hosts were blocked
+  (or PostToolUseFailure when the call failed: same work, error text labelled as the tool's output)
+  (cancelled: no hook at all; the next UserPromptSubmit checks the leftover snapshot)
 ```
 
 ## What it buys (eval, Bash effects simulated)
@@ -87,6 +89,9 @@ proxy.
   in one session lets every session's commands reach that host.
 * **Prompt grants trust the prompt.** Pasted text in a prompt is not yet told apart from typed
   text; prompts with hidden characters are ignored, but plain pasted text can still grant.
+* **A cancelled command is checked late.** Claude Code runs no post hook for a cancelled call, so
+  its changes are reverted on your next prompt; what the file held is kept under
+  `~/.llm-bouncer/sessions/reverted/` in case it was your own edit.
 * **Revert is after the fact.** A changed CI file is restored when the command ends, so a command
   that both edits and runs it in the same call is not stopped by the revert (Claude Code's protected
   paths and the proxy still apply).

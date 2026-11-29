@@ -398,23 +398,64 @@ def record_grants(session_id: str, grants: List[str], source: str) -> dict:
     return state
 
 
-def recent_states(minutes: float) -> Dict[str, dict]:
-    """Summaries of sessions written to in the last `minutes` (for the egress proxy)."""
+def gate_state(session_id: str, persist: bool = False) -> dict:
+    """The summary every gate decides from: the hooks and the egress proxy alike.
+
+    On top of `read_state` (which already rebuilds a stale or damaged summary from the log):
+
+    * a lost-write marker counts as unknown content, so the session is tainted (state machine 3);
+    * a log that exists but yields no rows (unreadable, or every line damaged) is unknown content too.
+
+    Before v0.9 the proxy read raw summaries itself and skipped any it could not parse, so a
+    session the hooks saw as tainted could look clean to the proxy. One function, one answer.
+    """
+    state = read_state(session_id, persist=persist)
+    if is_dirty(session_id):
+        state["sources"].setdefault("unknown", {"count": 1, "origins": ["a label that could not be saved"]})
+    elif state["turn"] == 0 and _size(ledger_path(session_id)) > 0:
+        state["sources"].setdefault("unknown", {"count": 1, "origins": ["a ledger that could not be read"]})
+    return state
+
+
+def _session_files(session_id: str) -> List[Path]:
+    """Every file whose change means the session was active."""
+    return [ledger_path(session_id), _state_path(session_id), _dirty_path(session_id), _fallback_dirty_path(session_id)]
+
+
+def recent_sessions(minutes: float) -> List[str]:
+    """Sessions whose log, summary or lost-write marker changed in the last `minutes`.
+
+    Activity is judged from all of them, not only the summary: a hook can die after appending a
+    row and before saving the summary, and a lost write leaves only a marker.
+    """
     d = ledger_dir()
     cutoff = time.time() - minutes * 60
-    out: Dict[str, dict] = {}
-    if not d.exists():
-        return out
-    for p in d.glob("*.state.json"):
+    found: Dict[str, None] = {}
+    names: List[Tuple[Path, str]] = []
+    if d.exists():
+        for p in d.iterdir():
+            for suffix in (".state.json", ".dirty", ".jsonl"):
+                if p.name.endswith(suffix) and not p.name.endswith(".decisions.jsonl"):
+                    names.append((p, p.name[: -len(suffix)]))
+                    break
+    import tempfile
+
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    prefix = f"llm-bouncer-{uid}-"
+    for p in Path(tempfile.gettempdir()).glob(prefix + "*.dirty"):
+        names.append((p, p.name[len(prefix): -len(".dirty")]))
+    for p, safe in names:
         try:
-            if p.stat().st_mtime < cutoff:
-                continue
-            st = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            if p.stat().st_mtime >= cutoff:
+                found[safe] = None
+        except OSError:
             continue
-        if isinstance(st, dict) and isinstance(st.get("sources"), dict):
-            out[p.name[: -len(".state.json")]] = st
-    return out
+    return list(found)
+
+
+def recent_states(minutes: float) -> Dict[str, dict]:
+    """Gate summaries of sessions active in the last `minutes` (for the egress proxy)."""
+    return {sid: gate_state(sid) for sid in recent_sessions(minutes)}
 
 
 def global_grants_path() -> Path:

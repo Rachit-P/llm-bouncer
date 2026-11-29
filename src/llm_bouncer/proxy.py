@@ -39,7 +39,7 @@ def _log(host: str, port: int, decision: policy.Decision, kind: str) -> None:
 
 _POLICY_TTL = 5.0
 _policy_at = 0.0
-_states: Dict[str, Tuple[float, int, dict]] = {}  # path -> (mtime, size, summary)
+_states: Dict[str, Tuple[tuple, dict]] = {}  # log path -> (file stamps, gate state)
 
 
 def _policy() -> dict:
@@ -51,36 +51,33 @@ def _policy() -> dict:
     return policy.load_policy()
 
 
-def _recent_states(minutes: float) -> Dict[str, dict]:
-    """Recently active session summaries, re-parsed only when a file changed.
-
-    Summaries can hold tens of thousands of hashes; parsing all of them on every connection made
-    each connection cost more the longer the sessions ran.
-    """
-    d = ledger.ledger_dir()
-    cutoff = time.time() - minutes * 60
-    out: Dict[str, dict] = {}
-    seen = set()
-    for p in d.glob("*.state.json") if d.exists() else []:
-        key = str(p)
+def _stamp(sid: str) -> Tuple[Tuple[int, int], ...]:
+    """What changes whenever the session's gate state could change (log, summary, lost-write marker)."""
+    out = []
+    for p in ledger._session_files(sid):
         try:
             st = p.stat()
+            out.append((st.st_mtime_ns, st.st_size))
         except OSError:
-            continue
-        if st.st_mtime < cutoff:
-            continue
-        seen.add(key)
+            out.append((0, -1))
+    return tuple(out)
+
+
+def _recent_states(minutes: float) -> Dict[str, dict]:
+    """Recently active sessions, each as the hooks see it (`ledger.gate_state`).
+
+    Summaries can hold tens of thousands of hashes; parsing all of them on every connection made
+    each connection cost more the longer the sessions ran, so a session is re-read only when one
+    of its files changed.
+    """
+    out: Dict[str, dict] = {}
+    for sid in ledger.recent_sessions(minutes):
+        key, stamp = str(ledger.ledger_path(sid)), _stamp(sid)
         cached = _states.get(key)
-        if not cached or cached[0] != st.st_mtime or cached[1] != st.st_size:
-            try:
-                summary = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(summary, dict) or not isinstance(summary.get("sources"), dict):
-                continue
-            _states[key] = cached = (st.st_mtime, st.st_size, summary)
-        out[p.name[: -len(".state.json")]] = cached[2]
-    for key in set(_states) - seen:
+        if not cached or cached[0] != stamp:
+            _states[key] = cached = (stamp, ledger.gate_state(sid))
+        out[sid] = cached[1]
+    for key in set(_states) - {str(ledger.ledger_path(sid)) for sid in out}:
         del _states[key]
     return out
 

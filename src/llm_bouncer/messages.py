@@ -200,6 +200,19 @@ def after_bash_user(reverted: List[str], stuck: List[str], blocked: List[str], s
     return "\n".join(lines)
 
 
+def after_cancel_user(reverted: List[str], stuck: List[str], kept: str, session_id: str) -> str:
+    """A cancelled command changed files that decide what runs later; checked on the next prompt."""
+    lines = []
+    if reverted:
+        grants = " ".join(f"write:{r}" for r in reverted[:5])
+        lines.append(f"{PREFIX} reverted {_list(reverted)}, changed by a command that was cancelled. "
+                     f"If you edited it yourself, your version is in {kept}. "
+                     f"To allow: llm-bouncer grant {grants} --session {session_id}")
+    if stuck:
+        lines.append(f"{PREFIX} could not revert {_list(stuck)} after a cancelled command. Check these files before you run anything.")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- terminal output
 
 

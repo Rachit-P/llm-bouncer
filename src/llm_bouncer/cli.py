@@ -133,6 +133,7 @@ def setup(args: List[str]) -> int:
             },
         }
     }
+    settings["hooks"] = effects.hook_settings()
     print("Add this to ~/.claude/settings.json (merge with your existing \"sandbox\" and \"hooks\" keys):\n")
     print(json.dumps(settings, indent=2))
     print("\nThe hooks start the proxy when needed; or run `llm-bouncer proxy` yourself.")
@@ -254,6 +255,13 @@ def doctor(args: List[str]) -> int:
             print(f"    - {problem}\n      fix: {fix}")
     else:
         print("✓ effects gate is on: sandboxed Bash is judged by what it reaches and writes")
+    missing = effects.missing_hooks(cwd)
+    if missing:
+        ok = False
+        print(f"✗ llm-bouncer is not hooked into {', '.join(missing)}")
+        print("    fix: add the \"hooks\" block that `llm-bouncer setup` prints to ~/.claude/settings.json")
+    else:
+        print("✓ hooks are set for " + ", ".join(effects.HOOKS))
     port = effects.proxy_port(pol)
     from . import proxy
 
