@@ -181,15 +181,35 @@ class _Hello(BaseHTTPRequestHandler):
         pass
 
 
+def _free_port_pair() -> int:
+    """A port P with P and P + 1 both free: the proxy serves HTTP on P and SOCKS on P + 1.
+
+    Picking only P (bind to port 0) left P + 1 to chance; proxies from earlier tests keep running
+    in daemon threads, so with enough proxy tests one of them could hold it and the new proxy
+    failed to start.
+    """
+    for _ in range(50):
+        a = socket.socket()
+        a.bind(("127.0.0.1", 0))
+        port = a.getsockname()[1]
+        b = socket.socket()
+        try:
+            b.bind(("127.0.0.1", port + 1))
+            return port
+        except OSError:
+            continue
+        finally:
+            a.close()
+            b.close()
+    raise RuntimeError("no free pair of ports")
+
+
 @pytest.fixture
 def running_proxy(tmp_path, monkeypatch):
     pol = tmp_path / "policy.yaml"
     pol.write_text("egress: {proxy_port: 0, always_allow: [], always_deny: [], session_window_minutes: 60, grant_hours: 8}\n")
     monkeypatch.setenv("LLM_BOUNCER_POLICY", str(pol))
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port = _free_port_pair()
     loop = asyncio.new_event_loop()
     ready = asyncio.Event()
     t = threading.Thread(target=lambda: loop.run_until_complete(proxy.serve(port, ready=ready)), daemon=True)
