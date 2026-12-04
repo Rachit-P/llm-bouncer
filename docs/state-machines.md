@@ -48,7 +48,11 @@ each one is now written down here and stored explicitly where it matters.
 
 * Code: `hooks._save`, `ledger.mark_dirty`, `ledger.record`.
 * Labelling already failed closed; persistence did not: a full disk meant no row, so the
-  session looked clean. While the marker exists the gate treats the session as tainted. If the
+  session looked clean. Every writer that moves the session forward (`record`, `record_review`) first
+  turns the marker into its row (`ledger._absorb_dirty`). Before v0.8.2 `review` did not, so the
+  marker became a row on the next write, at a later turn than the review, and re-tainted the
+  session the developer had just reviewed; a session tainted only by a marker could not be
+  reviewed at all, because `review` read the summary without it. While the marker exists the gate treats the session as tainted. If the
   ledger folder is unusable the marker goes to the system temp folder.
 
 ## 4. Summary consistency
@@ -116,7 +120,32 @@ each one is now written down here and stored explicitly where it matters.
   marker or a log that exists but yields no rows. A session is "recent" if its log, summary or
   lost-write marker changed within `egress.session_window_minutes`.
 
+## 10. An open connection (v0.8.2)
+
+```
+  CONNECT / SOCKS / plain HTTP ──decide──▶ OPEN ──every second of outgoing data: decide again──▶ OPEN
+                                             │                                         └─ deny ─▶ CLOSED (logged as *-recheck)
+```
+
+* Code: `proxy._splice`, `proxy._still_allowed`.
+* A decision holds for the sessions' state when it was taken. The proxy used to decide once, when
+  the connection opened, so a tunnel opened while every session was clean (or under a grant that
+  later expired) stayed a way out after a session was tainted. Outgoing data is now relayed only
+  while the connection would still be allowed; at most once a second it asks again.
+
+## 11. Session ids in the CLI (v0.8.2)
+
+* `review` and `grant --session` refuse an id llm-bouncer has never seen (`ledger.known`). A typo
+  used to create a ledger for a session that never runs, so the grant silently did nothing.
+* `show` and `review` read `ledger.gate_state`, the same view as the hooks and the proxy.
+
 ## Open questions (not changed here)
+
+* **Monitor mode covers only pre-tool-use.** `LLM_BOUNCER_MODE=monitor` logs pre-tool-use decisions
+  without enforcing them, but integrity reverts still happen and the proxy (a separate, long-lived
+  process) never reads the mode, so it always blocks. Measuring the effects gate's friction in
+  monitor mode therefore isn't possible yet. A `mode` key in the policy, which the proxy re-reads,
+  would make it one setting.
 
 * **Network output of a clean session does not taint.** Bash output is `command`, which is not in
   `taint_sources`. In a clean session the proxy allows everything, so `curl https://any.site` reads

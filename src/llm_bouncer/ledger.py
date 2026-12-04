@@ -295,6 +295,11 @@ def read_state(session_id: str, cwd: str | None = None, persist: bool = False) -
     return state
 
 
+def known(session_id: str) -> bool:
+    """Has llm-bouncer seen this session (a log, a summary or a lost-write marker)?"""
+    return any(p.exists() for p in _session_files(session_id))
+
+
 def is_dirty(session_id: str) -> bool:
     return _dirty_path(session_id).exists() or _fallback_dirty_path(session_id).exists()
 
@@ -331,6 +336,30 @@ def _add_row(session_id: str, state: dict, row: dict, evicted: List[str]) -> Non
     _fold(state, row, evicted)
 
 
+def _absorb_dirty(sid: str, state: dict, evicted: List[str]) -> List[Path]:
+    """Under the session lock: turn lost-write markers into a permanent tainting row.
+
+    Returns the markers, to remove once the summary is saved. Every writer that moves the session
+    forward must do this first, or the marker outlives the write and is turned into a row later,
+    at a later turn: after a `review`, that re-tainted the session the developer had just cleared.
+    """
+    dirty = [p for p in (_dirty_path(sid), _fallback_dirty_path(sid)) if p.exists()]
+    if dirty:
+        state["turn"] = int(state["turn"]) + 1
+        _add_row(sid, state, {"session_id": sid, "turn": state["turn"], "source_type": "unknown",
+                              "trust": "untrusted", "origin": "a label that could not be saved",
+                              "flags": ["write_error"], "taints": True, "ts": time.time()}, evicted)
+    return dirty
+
+
+def _clear_dirty(markers: List[Path]) -> None:
+    for p in markers:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
 def record(label: Label, cwd: str | None = None, taints: Optional[bool] = None) -> Tuple[Label, dict, bool]:
     """Append a label and update the state, atomically per session.
 
@@ -343,13 +372,7 @@ def record(label: Label, cwd: str | None = None, taints: Optional[bool] = None) 
         state = read_state(sid)
         new_session = state["turn"] == 0 and not _state_path(sid).exists()
         evicted: List[str] = []
-        dirty = [p for p in (_dirty_path(sid), _fallback_dirty_path(sid)) if p.exists()]
-        if dirty:
-            # An earlier label was lost: turn the marker into a permanent tainting row.
-            state["turn"] = int(state["turn"]) + 1
-            _add_row(sid, state, {"session_id": sid, "turn": state["turn"], "source_type": "unknown",
-                                  "trust": "untrusted", "origin": "a label that could not be saved",
-                                  "flags": ["write_error"], "taints": True, "ts": time.time()}, evicted)
+        dirty = _absorb_dirty(sid, state, evicted)
         first_of_source = label.source_type not in state["sources"]
         label.turn = int(state["turn"]) + 1
         row = label.to_dict()
@@ -360,11 +383,7 @@ def record(label: Label, cwd: str | None = None, taints: Optional[bool] = None) 
             _append_text(_hashes_path(sid), "\n".join(evicted) + "\n")
         state["ledger_bytes"] = _size(ledger_path(sid))
         _write_atomic(_state_path(sid), state)
-        for p in dirty:
-            try:
-                p.unlink()
-            except OSError:
-                pass
+        _clear_dirty(dirty)
     if new_session:
         prune()
     return label, state, first_of_source
@@ -378,10 +397,12 @@ def record_review(session_id: str) -> dict:
     """
     with _locked(session_id):
         state = read_state(session_id)
+        dirty = _absorb_dirty(session_id, state, [])  # a lost label is part of what was reviewed
         state["turn"] = int(state["turn"]) + 1
         _add_row(session_id, state, {"event": "review", "session_id": session_id, "turn": state["turn"], "ts": time.time()}, [])
         state["ledger_bytes"] = _size(ledger_path(session_id))
         _write_atomic(_state_path(session_id), state)
+        _clear_dirty(dirty)
     return state
 
 
@@ -406,7 +427,7 @@ def gate_state(session_id: str, persist: bool = False) -> dict:
     * a lost-write marker counts as unknown content, so the session is tainted (state machine 3);
     * a log that exists but yields no rows (unreadable, or every line damaged) is unknown content too.
 
-    Before v0.9 the proxy read raw summaries itself and skipped any it could not parse, so a
+    Before v0.8.1 the proxy read raw summaries itself and skipped any it could not parse, so a
     session the hooks saw as tainted could look clean to the proxy. One function, one answer.
     """
     state = read_state(session_id, persist=persist)
