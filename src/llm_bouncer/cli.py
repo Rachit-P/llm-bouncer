@@ -36,18 +36,26 @@ def _tainted_by_type(state: dict, pol: dict) -> List[Tuple[str, dict]]:
 
 
 def _status(sid: str, pol: dict) -> Tuple[str, dict]:
-    state = ledger.read_state(sid)
+    """A session's state as the gates see it (ledger.gate_state), for people."""
+    state = ledger.gate_state(sid)
     status, _ = policy.session_status(state, pol)
     if ledger.is_dirty(sid):
-        status = "tainted (lost writes)"  # counted as unknown content by the hooks
+        status = "tainted (lost writes)"
     return status, state
+
+
+def _no_session(sid: str) -> int:
+    print(f"llm-bouncer: no session {sid!r}. `llm-bouncer show` lists sessions.", file=sys.stderr)
+    return 2
 
 
 def review(args: List[str]) -> int:
     if len(args) != 1:
         return _usage("llm-bouncer review SESSION_ID  (see `llm-bouncer show` for session ids)")
     sid, pol = args[0], policy.load_policy()
-    state = ledger.read_state(sid)
+    if not ledger.known(sid):
+        return _no_session(sid)
+    state = ledger.gate_state(sid)  # what the gates see, lost writes included
     status, _ = policy.session_status(state, pol)
     if status != policy.TAINTED:
         print(f"{sid}: {status}, nothing to review")
@@ -75,6 +83,8 @@ def grant(args: List[str]) -> int:
             return 2
         targets.append(t)
     if session:
+        if not ledger.known(session):  # a typo would grant to a session that never runs
+            return _no_session(session)
         ledger.record_grants(session, targets, "cli")
         print(f"Granted until session {session} ends: {', '.join(targets)}")
         return 0

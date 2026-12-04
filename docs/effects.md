@@ -82,6 +82,8 @@ proxy.
   link-local range (cloud metadata at 169.254.169.254) are refused unless in `egress.always_allow`.
 * **WebFetch is not capability-gated.** It is a read tool and keeps the v0.6 checks (data or
   secrets in the URL, echoes); only Bash egress needs a grant.
+* **Open connections are re-checked.** A connection opened while every session was clean is
+  closed once a session is tainted and nothing grants its host (checked at most once a second).
 * **Host-level for HTTPS.** The proxy sees the hostname, not the URL or body. Data sent to a host
   you granted (your own GitHub, a registry you can publish to) is not inspected.
 * **One proxy, many sessions.** The proxy cannot tell which session a connection comes from. If

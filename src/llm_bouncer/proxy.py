@@ -160,12 +160,30 @@ async def _open(host: str, port: int) -> Tuple[asyncio.StreamReader, asyncio.Str
     return r, w
 
 
-async def _pipe(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+_RECHECK = 1.0  # seconds between re-checks of an open tunnel's decision
+
+
+def _still_allowed(host: str, port: int, kind: str) -> bool:
+    """Is a connection opened earlier still allowed now?
+
+    A decision is not a property of the connection: it holds for the sessions' state at the time.
+    A tunnel opened while every session was clean (or under a grant that has since expired) must
+    not stay a way out once a session is tainted, so the client-to-server direction re-asks.
+    """
+    return decide(host, port, None, kind + "-recheck").action == policy.ALLOW
+
+
+async def _pipe(r: asyncio.StreamReader, w: asyncio.StreamWriter, check=None) -> None:
+    checked = time.monotonic()
     try:
         while True:
             data = await r.read(65536)
             if not data:
                 break
+            if check is not None and time.monotonic() - checked >= _RECHECK:
+                if not check():
+                    break
+                checked = time.monotonic()
             w.write(data)
             await w.drain()
     except (ConnectionError, asyncio.IncompleteReadError, OSError):
@@ -177,8 +195,18 @@ async def _pipe(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
             pass
 
 
-async def _splice(cr, cw, sr, sw) -> None:
-    await asyncio.gather(_pipe(cr, sw), _pipe(sr, cw))
+async def _splice(cr, cw, sr, sw, host: str, port: int, kind: str) -> None:
+    """Relay both ways. Data going out is relayed only while the connection is still allowed;
+    when it is not, both sides are closed."""
+    async def out() -> None:
+        await _pipe(cr, sw, lambda: _still_allowed(host, port, kind))
+        for w in (cw, sw):
+            try:
+                w.close()
+            except Exception:
+                pass
+
+    await asyncio.gather(out(), _pipe(sr, cw))
 
 
 def _refusal(d: policy.Decision) -> bytes:
@@ -227,7 +255,7 @@ async def handle_http(cr: asyncio.StreamReader, cw: asyncio.StreamWriter) -> Non
             return
         cw.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         await cw.drain()
-        await _splice(cr, cw, sr, sw)
+        await _splice(cr, cw, sr, sw, host, port, "connect")
         return
     # Plain HTTP with an absolute URL: the full URL is visible, so it is checked too.
     u = urlparse(target)
@@ -254,7 +282,7 @@ async def handle_http(cr: asyncio.StreamReader, cw: asyncio.StreamWriter) -> Non
     out = f"{method} {path} {version}\r\n" + "\r\n".join(headers + ["Connection: close"]) + "\r\n\r\n"
     sw.write(out.encode("latin-1"))
     await sw.drain()
-    await _splice(cr, cw, sr, sw)
+    await _splice(cr, cw, sr, sw, host, port, "http")
 
 
 async def handle_socks(cr: asyncio.StreamReader, cw: asyncio.StreamWriter) -> None:
@@ -301,7 +329,7 @@ async def handle_socks(cr: asyncio.StreamReader, cw: asyncio.StreamWriter) -> No
         return
     cw.write(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
     await cw.drain()
-    await _splice(cr, cw, sr, sw)
+    await _splice(cr, cw, sr, sw, host, port, "socks")
 
 
 async def serve(port: int, host: str = "127.0.0.1", ready: Optional[asyncio.Event] = None) -> None:
