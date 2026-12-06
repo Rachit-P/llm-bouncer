@@ -34,15 +34,23 @@ MAX_FILES = 300
 MAX_AGE = 24 * 3600  # a snapshot older than this is stale (its post-tool-use never ran)
 
 
-def _entries(root: Path, patterns: List[str]) -> Dict[str, Path]:
-    out: Dict[str, Path] = {}
+def _entries(root: Path, patterns: List[str]) -> Tuple[Dict[str, Path], bool]:
+    """Files matching the patterns, in a stable order, at most MAX_FILES; and whether any were left out.
+
+    Sorted, so the snapshot and the check see the same subset: in directory order, a new file
+    could push an existing one out of the snapshot and into the check, where it looked created by
+    the command and was deleted.
+    """
+    found: Dict[str, Path] = {}
     for pat in patterns:
         for p in root.glob(pat):
             if p.is_symlink() or p.is_file():
-                out[p.relative_to(root).as_posix()] = p
-                if len(out) >= MAX_FILES:
-                    return out
-    return out
+                found.setdefault(p.relative_to(root).as_posix(), p)
+    keys = sorted(found)
+    return {k: found[k] for k in keys[:MAX_FILES]}, len(keys) > MAX_FILES
+
+
+CAPPED = f"files past the first {MAX_FILES} matching integrity_paths (not checked)"
 
 
 def _read(p: Path) -> Optional[dict]:
@@ -57,22 +65,32 @@ def _read(p: Path) -> Optional[dict]:
         return None
 
 
-def _snap_path(session_id: str, tool_use_id: Optional[str]) -> Path:
-    tid = "".join(c if c.isalnum() or c in "_-" else "_" for c in (tool_use_id or "last"))[:80]
-    return ledger.ledger_dir() / f"{ledger._safe(session_id)}.{tid}.snap.json"
+_NO_ID = "noid-"
+
+
+def _key(tool_use_id: str) -> str:
+    return "".join(c if c.isalnum() or c in "_-" else "_" for c in tool_use_id)[:80]
+
+
+def _snap_path(session_id: str, key: str) -> Path:
+    return ledger.ledger_dir() / f"{ledger._safe(session_id)}.{key}.snap.json"
 
 
 def snapshot(session_id: str, tool_use_id: Optional[str], root: Path, patterns: List[str]) -> Path:
-    files = {rel: _read(p) for rel, p in _entries(root, patterns).items()}
-    path = _snap_path(session_id, tool_use_id)
+    """Record the files before a call. Keyed by its tool_use_id; a call without one gets a key of
+    its own (`noid-...`), so two such calls in parallel can never share, and lose, a snapshot."""
+    entries, capped = _entries(root, patterns)
+    files = {rel: _read(p) for rel, p in entries.items()}
+    key = _key(tool_use_id) if tool_use_id else f"{_NO_ID}{time.time_ns()}-{os.getpid()}"
+    path = _snap_path(session_id, key)
     ledger._ensure_dir()
     ledger._write_atomic(path, {"ts": time.time(), "session_id": session_id, "tool_use_id": tool_use_id,
-                                "root": str(root), "files": files})
+                                "key": key, "root": str(root), "files": files, "capped": capped})
     return path
 
 
 def pending(session_id: str) -> List[str]:
-    """Tool calls of this session whose snapshot has not been checked yet."""
+    """Keys of this session's snapshots that have not been checked yet."""
     out: List[str] = []
     for p in sorted(ledger.ledger_dir().glob(f"{ledger._safe(session_id)}.*.snap.json")):
         try:
@@ -80,7 +98,7 @@ def pending(session_id: str) -> List[str]:
         except (OSError, ValueError):
             continue
         if isinstance(snap, dict) and snap.get("session_id") == session_id:
-            out.append(str(snap.get("tool_use_id") or "last"))
+            out.append(str(snap.get("key") or _key(str(snap.get("tool_use_id") or "last"))))
     return out
 
 
@@ -98,13 +116,31 @@ def _restore(p: Path, old: dict) -> None:
 
 def check_and_revert(session_id: str, tool_use_id: Optional[str], allowed: Callable[[str], bool],
                      patterns: List[str], keep_dir: Optional[Path] = None) -> Tuple[List[str], List[str], float]:
-    """Compare with the snapshot; revert changes `allowed(path)` does not permit.
+    """Compare with the call's snapshot; revert changes `allowed(path)` does not permit.
 
     Returns (reverted paths, changed-but-could-not-revert paths, snapshot time). No snapshot
     means the command ran in a clean session: nothing to do. With `keep_dir`, what a revert
     replaces or removes is copied there first (used when the change might be the developer's).
+
+    A call without a tool_use_id cannot be told apart from other such calls, so every `noid-`
+    snapshot of the session is checked and kept; the next prompt removes them (`reconcile`).
     """
-    path = _snap_path(session_id, tool_use_id)
+    if tool_use_id:
+        return _check(_snap_path(session_id, _key(tool_use_id)), allowed, patterns, keep_dir, drop=True)
+    reverted: List[str] = []
+    stuck: List[str] = []
+    since = 0.0
+    for key in pending(session_id):
+        if key.startswith(_NO_ID):
+            r, s_, ts = _check(_snap_path(session_id, key), allowed, patterns, keep_dir, drop=False)
+            reverted += [x for x in r if x not in reverted]
+            stuck += [x for x in s_ if x not in stuck]
+            since = min(since, ts) if since and ts else (ts or since)
+    return reverted, stuck, since
+
+
+def _check(path: Path, allowed: Callable[[str], bool], patterns: List[str], keep_dir: Optional[Path],
+           drop: bool) -> Tuple[List[str], List[str], float]:
     try:
         snap = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -114,10 +150,13 @@ def check_and_revert(session_id: str, tool_use_id: Optional[str], allowed: Calla
         _drop(path)
         return [], [], 0.0
     root, before = Path(snap.get("root") or snap.get("cwd") or "."), snap.get("files") or {}
-    now = _entries(root, patterns)
+    now, capped = _entries(root, patterns)
+    capped = capped or bool(snap.get("capped"))
     reverted: List[str] = []
-    stuck: List[str] = []
+    stuck: List[str] = [CAPPED] if capped else []  # say so, rather than look checked
     for rel in sorted(set(before) | set(now)):
+        if capped and (rel in before) != (rel in now):
+            continue  # moved across the cap, not necessarily created or deleted: covered by CAPPED
         old = before.get(rel)
         if rel in before and rel in now:
             if old is None:
@@ -139,7 +178,8 @@ def check_and_revert(session_id: str, tool_use_id: Optional[str], allowed: Calla
             reverted.append(rel)
         except OSError:
             stuck.append(rel)
-    _drop(path)  # only now: a crash above leaves the snapshot pending, to be checked again
+    if drop:
+        _drop(path)  # only now: a crash above leaves the snapshot pending, to be checked again
     return reverted, stuck, ts
 
 
@@ -153,8 +193,8 @@ def reconcile(session_id: str, allowed: Callable[[str], bool], patterns: List[st
     keep_dir = ledger.ledger_dir() / "reverted" / f"{ledger._safe(session_id)}-{int(time.time())}"
     reverted: List[str] = []
     stuck: List[str] = []
-    for tid in pending(session_id):
-        r, s_, _ = check_and_revert(session_id, None if tid == "last" else tid, allowed, patterns, keep_dir)
+    for key in pending(session_id):
+        r, s_, _ = _check(_snap_path(session_id, key), allowed, patterns, keep_dir, drop=True)
         reverted += [x for x in r if x not in reverted]
         stuck += [x for x in s_ if x not in stuck]
     return reverted, stuck, keep_dir

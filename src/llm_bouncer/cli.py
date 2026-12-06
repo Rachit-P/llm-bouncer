@@ -275,7 +275,16 @@ def doctor(args: List[str]) -> int:
     port = effects.proxy_port(pol)
     from . import proxy
 
-    if proxy.is_running(port):
+    info = proxy.status(port)
+    if info == {}:
+        ok = False
+        print(f"✗ something that is not llm-bouncer is listening on 127.0.0.1:{port}")
+        print(f"    fix: stop it, or set egress.proxy_port in your policy and the sandbox ports to a free pair")
+    elif info and proxy.stale(info):
+        print(f"  egress proxy on 127.0.0.1:{port} is stale ({'; '.join(proxy.stale(info))}); "
+              "the hooks restart it on your next prompt")
+        print("    if it stays: pkill -f 'llm_bouncer.hooks proxy'")
+    elif info:
         print(f"✓ egress proxy is listening on 127.0.0.1:{port} (SOCKS {port + 1})")
     elif problems:
         print("  egress proxy is not running (not needed while the effects gate is off)")

@@ -400,8 +400,14 @@ def _ensure_proxy(event: dict, pol: dict) -> None:
     port = effects.proxy_port(pol)
     from . import proxy  # asyncio is only imported when the effects gate is configured
 
-    if proxy.is_running(port):
-        return
+    info = proxy.status(port)
+    if info == {}:
+        return  # not ours: `doctor` says so; we will not stop someone else's process
+    if info is not None:
+        # Ours, but started by older code or for another ledger folder: it would judge this
+        # session's connections with the wrong code or against the wrong ledgers. Restart it.
+        if not proxy.stale(info) or not proxy.stop(info, port):
+            return
     import subprocess
 
     subprocess.Popen([sys.executable, "-m", "llm_bouncer.hooks", "proxy", "--port", str(port)],

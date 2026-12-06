@@ -22,9 +22,17 @@ import time
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from . import effects, ledger, policy
+from . import __version__, effects, ledger, policy
 
 MAX_HEAD = 64 * 1024
+STATUS_HOST = "llm-bouncer.status.invalid"  # .invalid never resolves, so this never leaves the machine
+
+
+def identity() -> Dict[str, object]:
+    """What this proxy process is. Fixed when it starts: the code it runs and the environment of
+    the hook that spawned it (ledger folder, policy file)."""
+    return {"name": "llm-bouncer", "version": __version__, "ledger_dir": str(ledger.ledger_dir()),
+            "policy": str(policy._policy_path() or "built-in"), "pid": os.getpid()}
 
 
 def _log(host: str, port: int, decision: policy.Decision, kind: str) -> None:
@@ -239,6 +247,13 @@ async def handle_http(cr: asyncio.StreamReader, cw: asyncio.StreamWriter) -> Non
     except ValueError:
         cw.close()
         return
+    if method.upper() == "GET" and urlparse(target).hostname == STATUS_HOST:
+        body = json.dumps(identity()).encode()
+        cw.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                 + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        await cw.drain()
+        cw.close()
+        return
     if method.upper() == "CONNECT":
         host, port = _split_hostport(target, 443)
         d = await _authorize(host, port, None, "connect")
@@ -341,12 +356,97 @@ async def serve(port: int, host: str = "127.0.0.1", ready: Optional[asyncio.Even
         await asyncio.gather(http.serve_forever(), socks.serve_forever())
 
 
-def is_running(port: int) -> bool:
+def status(port: int) -> Optional[dict]:
+    """Who listens on `port`: None if nobody, {} if something that is not llm-bouncer's proxy,
+    else the proxy's identity(). "Something is listening" alone was taken to mean "our proxy, as
+    configured now", so an upgrade or a different ledger folder never reached a running proxy."""
+    data, connected = b"", False
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-            return True
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5) as c:
+            connected = True
+            c.settimeout(1.0)
+            c.sendall(f"GET http://{STATUS_HOST}/ HTTP/1.1\r\nHost: {STATUS_HOST}\r\n\r\n".encode())
+            while len(data) < 65536:
+                chunk = c.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+    except ConnectionRefusedError:
+        return None
+    except OSError:
+        if not connected:
+            return None
+        if not data:
+            return {}  # something accepted the connection but did not answer like our proxy
+    head, _, body = data.partition(b"\r\n\r\n")
+    if head.startswith(b"HTTP/1.1 403") and b"X-LLM-Bouncer: blocked" in head or data == _LEGACY_502:
+        # A proxy from before the status endpoint: it treated the request as plain HTTP.
+        return {"name": "llm-bouncer", "version": "before 0.8.3", "pid": _listener_pid(port)}
+    if not head.startswith(b"HTTP/1.1 200"):
+        return {}
+    try:
+        info = json.loads(body.decode("utf-8"))
+    except ValueError:
+        return {}
+    return info if isinstance(info, dict) and info.get("name") == "llm-bouncer" else {}
+
+
+_LEGACY_502 = b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+
+
+def _listener_pid(port: int) -> Optional[int]:
+    """The process listening on 127.0.0.1:`port`, if lsof can tell (macOS, most Linux)."""
+    import subprocess
+
+    try:
+        out = subprocess.run(["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True,
+                             timeout=2).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return int(out[0]) if out and out[0].isdigit() else None
+
+
+def is_running(port: int) -> bool:
+    return status(port) is not None
+
+
+def stale(info: dict) -> List[str]:
+    """How a running proxy differs from what this process would start; empty if it matches."""
+    out = []
+    if info.get("version") != __version__:
+        out.append(f"version {info.get('version')} (installed: {__version__})")
+    if info.get("ledger_dir") != str(ledger.ledger_dir()):
+        out.append(f"ledger {info.get('ledger_dir')} (this session: {ledger.ledger_dir()})")
+    return out
+
+
+def _is_llm_bouncer_process(pid: int) -> bool:
+    """Only ever stop a process that really runs llm-bouncer: the pid comes from whatever answered."""
+    import subprocess
+
+    try:
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "llm_bouncer" in cmd or "llm-bouncer" in cmd
+
+
+def stop(info: dict, port: int) -> bool:
+    """Stop a stale proxy of ours and wait for its port to close. False if it could not be stopped."""
+    import signal
+
+    pid = info.get("pid")
+    if not isinstance(pid, int) or pid == os.getpid() or not _is_llm_bouncer_process(pid):
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
     except OSError:
         return False
+    for _ in range(40):
+        if status(port) is None:
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def main(args: List[str]) -> int:

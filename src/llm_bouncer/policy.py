@@ -119,7 +119,11 @@ def _cache_key(path: Optional[str]) -> str:
     # its old mtime, must not serve a stale policy. Both files are a few KB, so this is cheap.
     import hashlib
 
-    h = hashlib.sha256()
+    from . import __version__
+
+    # The code version too: an upgrade that changes how a policy is validated or normalised must
+    # not keep serving the result the old code cached.
+    h = hashlib.sha256(__version__.encode() + b"\0")
     for f in (str(_DEFAULT_PATH), path):
         if f:
             h.update(f.encode() + b"\0" + Path(f).read_bytes() + b"\0")  # missing user policy -> fail closed
