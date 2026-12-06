@@ -139,6 +139,41 @@ each one is now written down here and stored explicitly where it matters.
   used to create a ledger for a session that never runs, so the grant silently did nothing.
 * `show` and `review` read `ledger.gate_state`, the same view as the hooks and the proxy.
 
+## 12. The proxy process (v0.8.3)
+
+```
+  nothing listening ──hook──▶ start ours
+  ours, same version and ledger folder ──▶ use it
+  ours, other version or ledger folder ──hook──▶ stop it (only if `ps` shows llm-bouncer), start ours
+  something else ──▶ leave it; `doctor` fails and says so
+```
+
+* Code: `proxy.status`, `proxy.stale`, `proxy.stop`, `hooks._ensure_proxy`, `cli.doctor`.
+* The proxy is one long-lived process per machine. Its code, ledger folder and policy path are
+  fixed when it starts, by the hook that spawned it. "Is it running?" used to mean "does anything
+  answer on the port", so after an upgrade the old code kept deciding every connection, and a
+  session with another `LLM_BOUNCER_DIR` had its connections judged against ledgers that did not
+  include it (no taint seen: everything allowed). Now the proxy answers
+  `GET http://llm-bouncer.status.invalid/` with what it is; a proxy from before this endpoint is
+  recognised by its old replies and found with `lsof`.
+* Two sessions with different ledger folders still cannot share one proxy: each restart serves
+  the folder of the session that restarted it. Use one `LLM_BOUNCER_DIR` per machine.
+
+## 13. Smaller ones (v0.8.3)
+
+* **The "untrusted" note** is sent once per source type, to save tokens. "Once" meant "this source
+  was ever read", so after a `review`, newly tainting content came with no note. It now means
+  "first since the last review".
+* **Calls without a tool_use_id** shared one snapshot file, so of two parallel calls only the first
+  was checked. Each now gets its own `noid-` snapshot; a post hook without an id checks them all and
+  keeps them, and the next prompt removes them.
+* **The policy cache** is keyed on the code version as well as the policy files, so an upgrade
+  that changes validation does not keep serving the old result.
+* **The snapshot cap** (`MAX_FILES`, 300) used directory order and said nothing. A file created by
+  the command could push an existing one out of the snapshot and into the check, where it looked
+  created and was deleted. The files are now sorted, files crossing the cap are left alone, and
+  the cap is reported as not checked.
+
 ## Open questions (not changed here)
 
 * **Monitor mode covers only pre-tool-use.** `LLM_BOUNCER_MODE=monitor` logs pre-tool-use decisions

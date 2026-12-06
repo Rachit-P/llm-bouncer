@@ -373,7 +373,10 @@ def record(label: Label, cwd: str | None = None, taints: Optional[bool] = None) 
         new_session = state["turn"] == 0 and not _state_path(sid).exists()
         evicted: List[str] = []
         dirty = _absorb_dirty(sid, state, evicted)
-        first_of_source = label.source_type not in state["sources"]
+        # "First" since the last review: once the developer has reviewed the session, new content
+        # from the same source taints it again and the model must be told again.
+        seen = state["sources"].get(label.source_type)
+        first_of_source = not seen or int(seen.get("last_turn", 0)) <= int(state.get("reviewed_turn") or 0)
         label.turn = int(state["turn"]) + 1
         row = label.to_dict()
         if taints is not None:
