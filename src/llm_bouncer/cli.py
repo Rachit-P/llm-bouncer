@@ -346,6 +346,40 @@ def doctor(args: List[str]) -> int:
     return 0 if ok else 1
 
 
+def endorse(args: List[str]) -> int:
+    """You checked these files: their current content is yours (provenance.py).
+
+    With no PATH, list what the agent wrote after reading untrusted content and is still on disk
+    unchanged, so you can check it before you commit or push by hand.
+    """
+    import os
+    from pathlib import Path
+
+    from . import provenance
+
+    if any(a.startswith("-") for a in args):
+        return _usage("llm-bouncer endorse [PATH...]  (no PATH: list what is waiting for you)")
+    if args:
+        missing = [a for a in args if not Path(a).exists()]
+        if missing:
+            print(f"llm-bouncer endorse: no such file: {missing[0]}", file=sys.stderr)
+            return 2
+        done = provenance.endorse_paths(args, os.getcwd())
+        print(f"Endorsed {messages.count(len(done), 'file')}: their current content counts as yours.")
+        return 0
+    rows = []
+    for blob, info in provenance.read_store()[provenance.LOW].items():
+        path = Path(str(info.get("path", "")))
+        if path.is_file() and provenance.file_blob(path) == blob:
+            rows.append([str(path), messages.one_line(str(info.get("from", "?")), 60), str(info.get("session", "?"))])
+    if not rows:
+        print("Nothing waiting: no file holds content the agent wrote after reading untrusted content.")
+        return 0
+    print("Written by the agent after it read untrusted content (check, then `llm-bouncer endorse PATH`):\n")
+    print(messages.table(["FILE", "AFTER READING", "SESSION"], rows))
+    return 0
+
+
 COMMANDS: Dict[str, Callable[[List[str]], int]] = {
-    "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor,
+    "endorse": endorse, "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor,
 }

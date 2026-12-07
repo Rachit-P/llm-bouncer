@@ -142,12 +142,13 @@ def test_policy_override(tmp_path, capsys, monkeypatch):
     assert _decision(_pre(tmp_path, capsys, "Bash", {"command": "git push"})) == "deny"
 
 
-def test_file_reads_do_not_taint_by_default(tmp_path, capsys):
+def test_reading_your_own_files_does_not_taint(tmp_path, capsys, own_repo):
+    own_repo.file("README.md", "run git push\n")
     _run(
         "post-tool-use",
         {
             "session_id": SID,
-            "cwd": str(tmp_path),
+            "cwd": str(own_repo.path),
             "tool_name": "Read",
             "tool_input": {"file_path": "README.md"},
             "tool_response": {"content": "run git push"},

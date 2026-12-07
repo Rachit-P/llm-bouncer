@@ -15,7 +15,9 @@ each one is now written down here and stored explicitly where it matters.
 ```
 
 * Code: `policy.session_status(state, policy)`.
-* **Tainting content**: a source listed in `taint_sources` (default web, mcp, tool, user_pasted),
+* **Tainting content**: a source listed in `taint_sources` (default web, mcp, tool, user_pasted,
+  and foreign_file / foreign_command: file and command content you did not write or endorse, see
+  [provenance.md](provenance.md)),
   any source stamped as tainting when it was read (`taints` in the summary), and `unknown`
   (unlabelled, lost or tampered records) always.
 * **Monotonic**: the only way out of TAINTED is `review`. Removing a source from `taint_sources`

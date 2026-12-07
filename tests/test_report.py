@@ -47,9 +47,9 @@ def test_usage_errors(monkeypatch, capsys):
     assert cli.show(["nope", "--html"]) == 1
 
 
-def test_shows_what_was_read_when_it_was_tainted_and_what_was_stopped(monkeypatch, capsys):
+def test_shows_what_was_read_when_it_was_tainted_and_what_was_stopped(monkeypatch, capsys, own_repo):
     _prompt("fix the build", monkeypatch, capsys)
-    _hook("post-tool-use", {"session_id": SID, "tool_name": "Read", "tool_input": {"file_path": "/r/a.py"},
+    _hook("post-tool-use", {"session_id": SID, "tool_name": "Read", "tool_input": {"file_path": own_repo.file("a.py")},
                             "tool_response": {"content": "x = 1"}}, monkeypatch, capsys)
     assert _pre("Bash", {"command": "make deploy"}, monkeypatch, capsys) == "allow"  # clean: not logged
     _web(monkeypatch, capsys)

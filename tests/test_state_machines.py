@@ -77,9 +77,9 @@ def test_deletion_by_the_tool_call_itself_is_caught_after_it(tmp_path, monkeypat
     assert "ledger_missing" in json.dumps(ledger.read_all(SID))
 
 
-def test_first_call_of_a_real_session_is_not_treated_as_tampered(tmp_path, monkeypatch, capsys):
+def test_first_call_of_a_real_session_is_not_treated_as_tampered(tmp_path, monkeypatch, capsys, own_repo):
     tr = _transcript(tmp_path, 1)  # only this call's own result
-    _post("Read", {"file_path": "/x/a.py"}, "x = 1", monkeypatch, capsys, transcript_path=tr, tool_use_id="toolu_0")
+    _post("Read", {"file_path": own_repo.file("a.py")}, "x = 1", monkeypatch, capsys, transcript_path=tr, tool_use_id="toolu_0")
     assert _pre("Bash", CURL, monkeypatch, capsys, transcript_path=tr) == "allow"
 
 
@@ -161,8 +161,8 @@ def test_review_survives_a_rebuilt_summary(monkeypatch, capsys):
     assert _pre("Bash", CURL, monkeypatch, capsys) == "allow"
 
 
-def test_review_of_a_clean_session_does_nothing(monkeypatch, capsys):
-    _post("Read", {"file_path": "/x/a.py"}, "x", monkeypatch, capsys)
+def test_review_of_a_clean_session_does_nothing(monkeypatch, capsys, own_repo):
+    _post("Read", {"file_path": own_repo.file("a.py")}, "x", monkeypatch, capsys)
     assert hooks.main(["review", SID]) == 0
     assert "nothing to review" in capsys.readouterr().out
     assert ledger.read_state(SID)["reviewed_turn"] == 0

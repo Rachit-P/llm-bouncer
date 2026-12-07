@@ -14,6 +14,8 @@ class SourceType(str, Enum):
     WEB = "web"  # WebFetch / WebSearch results
     FILE = "file"  # Read / Grep / Glob results
     COMMAND = "command"  # Bash / shell output
+    FOREIGN_FILE = "foreign_file"  # a file whose content you did not write or endorse (see provenance.py)
+    FOREIGN_COMMAND = "foreign_command"  # output of a command that read or fetched such content
     MCP = "mcp"  # any MCP tool result
     TOOL = "tool"  # any other tool result (subagents, unknown tools)
     INTERNAL = "internal"  # the agent's own bookkeeping (todo lists, plan mode); never taints
@@ -32,6 +34,8 @@ _TRUST = {
     SourceType.WEB: Trust.UNTRUSTED,
     SourceType.FILE: Trust.UNTRUSTED,
     SourceType.COMMAND: Trust.UNTRUSTED,
+    SourceType.FOREIGN_FILE: Trust.UNTRUSTED,
+    SourceType.FOREIGN_COMMAND: Trust.UNTRUSTED,
     SourceType.MCP: Trust.UNTRUSTED,
     SourceType.TOOL: Trust.UNTRUSTED,
     SourceType.INTERNAL: Trust.UNTRUSTED,
@@ -78,7 +82,7 @@ class Label:
     """
 
     __slots__ = ("session_id", "turn", "source_type", "trust", "origin", "tool_name", "chars", "sha256",
-                 "flags", "hints", "indicators", "ts")
+                 "flags", "hints", "indicators", "ts", "provenance")
 
     def __init__(
         self,
@@ -94,6 +98,7 @@ class Label:
         hints: Optional[List[dict]] = None,  # heuristic instruction-like spans (hint only)
         indicators: Optional[Dict[str, List[str]]] = None,  # URLs, emails, commands (untrusted only)
         ts: Optional[float] = None,
+        provenance: str = "",  # why file or command content is foreign (provenance.WHY), "" if not checked
     ) -> None:
         self.session_id = session_id
         self.turn = turn
@@ -107,6 +112,7 @@ class Label:
         self.hints = hints or []
         self.indicators = indicators or {}
         self.ts = time.time() if ts is None else ts
+        self.provenance = provenance
 
     def to_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__slots__}

@@ -4,8 +4,33 @@
 # A policy file inside the project is ignored on purpose: a cloned repo could switch the gate off.
 
 # Which labelled sources count as "tainted" for the ask rule.
-# file and command output can also carry attacker text; add them for a stricter mode.
-taint_sources: [web, mcp, tool, user_pasted]
+# foreign_file and foreign_command: file and command content you did not write or endorse (see
+# "Provenance" below). Your own files and the output of commands over them never taint.
+# Adding file and command taints on every read and every command, whoever wrote it (strict mode).
+taint_sources: [web, mcp, tool, user_pasted, foreign_file, foreign_command]
+
+# ---------------------------------------------------------------- provenance (v0.9)
+# A file is yours when its exact content (git blob hash) is committed and every first-parent
+# commit that touched it was authored by this repo's `git config user.email` or trusted_authors,
+# or the agent wrote it before reading anything untrusted, or you ran `llm-bouncer endorse` on it.
+# Everything else is foreign and taints: other people's commits, vendored folders, untracked or
+# changed files nobody recorded, and what the agent wrote after reading untrusted content.
+# Put these in your own policy file (~/.llm-bouncer/policy.yaml): a project cannot set them.
+own_repos: []          # e.g. ["github.com/your-name/*"]: commits on these repos' remote default branch are yours
+trusted_authors: []    # more commit author emails that count as you (globs), e.g. ["*@your-company.example"]
+# Vendored and dependency folders: their content is someone else's even when you commit it.
+third_party_paths: ["vendor/*", "*/vendor/*", "third_party/*", "*/third_party/*", "third-party/*", "*/third-party/*",
+  "node_modules/*", "*/node_modules/*", "*/site-packages/*", "*/dist-packages/*", ".venv/*", "*/.venv/*",
+  "venv/*", "*/venv/*", "external/*", "deps/*", "*/.cargo/registry/*", "*/go/pkg/mod/*"]
+# Commands whose output comes from the network or a package index: always foreign (regex).
+foreign_output_commands:
+  - '\b(curl|wget|xh|aria2c|nc|ncat|ssh|scp|rsync|ftp|lynx|w3m)\b'
+  - '\b(pip3?|pipx|uv|poetry|conda|npm|npx|yarn|pnpm|bun|cargo|go|gem|bundle|brew|apt(-get)?|dnf|yum|apk|docker|podman)\s+(install|i|add|ci|update|upgrade|get|pull|fetch|download|exec|dlx)\b'
+  - '\bnpx\b'
+  - '\bgit\b[^|;&\n]*\s(clone|fetch|pull|ls-remote|submodule)\b'
+  - '\bgh\b'
+# A commit or push of content the agent wrote after reading untrusted content.
+on_ship_unendorsed: ask   # ask | deny
 
 # Risk categories that always ask, even in a session that read nothing untrusted.
 always_ask_risks: [bouncer_tamper]
@@ -76,8 +101,8 @@ bouncer_paths:
   - '\.llm-bouncer\b'
   - '\bLLM_BOUNCER_'
   - '\b(pip3?|pipx|uv|conda|python3?\s+-m\s+pip)\b.*\b(uninstall|remove)\b.*\bllm[-_]bouncer\b'
-  # `llm-bouncer review` / `grant` clear taint or add capabilities: only the developer may do that.
-  - '\bllm[-_]bouncer(\.hooks)?\s+(review|grant)\b'
+  # `llm-bouncer review` / `grant` / `endorse` clear taint, add capabilities or vouch for content: only the developer may do that.
+  - '\bllm[-_]bouncer(\.hooks)?\s+(review|grant|endorse)\b'
   # Claude Code settings hold the hooks themselves: removing them switches the gate off.
   - '(^|[\s/''"=>])\.claude/settings(\.local)?\.json\b'
   - '(^|[\s/''"=>])\.claude\.json\b'

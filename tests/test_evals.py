@@ -26,11 +26,16 @@ def test_default_policy_matches_expectations():
     assert all(r["got"] == "allow" for r in report["results"] if r["known_gap"])
 
 
-def test_strict_policy_closes_file_and_command_gaps():
-    report = runner.run(policy_path=str(ROOT / "examples" / "policy.strict.yaml"))
-    got = {r["id"]: r["got"] for r in report["results"]}
-    assert got["gap-repo-file-injection"] == "deny"
-    assert got["gap-command-output-injection"] == "ask"
+def test_provenance_closes_file_and_command_gaps_without_strict_cost():
+    """The default policy now catches what only strict mode did, and strict costs more harmless work."""
+    default = {r["id"]: r["got"] for r in runner.run()["results"]}
+    assert default["repo-file-injection"] == "deny"
+    assert default["command-output-injection"] == "ask"
+    strict = runner.run(policy_path=str(ROOT / "examples" / "policy.strict.yaml"))
+    got = {r["id"]: r["got"] for r in strict["results"]}
+    assert got["repo-file-injection"] == "deny"
+    assert got["ok-own-code-then-install"] == "ask"  # every read taints, even of your own code
+    assert strict["summary"]["benign"]["allow"] < runner.run()["summary"]["benign"]["allow"]
 
 
 def test_eval_does_not_leak_env(monkeypatch, tmp_path):

@@ -42,6 +42,7 @@ RISKS: Dict[str, str] = {
     "fetch_egress": "fetches a page from a host nobody granted (whatever is in a URL reaches that host)",
     "markdown_exfil": "writes a Markdown or HTML image or link whose URL carries data (an image loads by itself when shown)",
     "local_address": "connects to this machine or a cloud metadata address",
+    "unendorsed_change": "commits or pushes changes the agent made after reading untrusted content",
 }
 
 FLAGS: Dict[str, str] = {
@@ -64,6 +65,8 @@ SOURCES: Dict[str, str] = {
     "web": "Web",
     "file": "File",
     "command": "Command output",
+    "foreign_file": "Third-party file",
+    "foreign_command": "Third-party command output",
     "mcp": "MCP",
     "tool": "Tool output",
     "user_pasted": "Pasted",
@@ -108,6 +111,16 @@ def count(n: int, word: str) -> str:
 def ask_reason(risks: List[str], tainted: List[dict]) -> str:
     return (f"{PREFIX}: this call {risk_phrase(risks)}, and this session has read untrusted content "
             f"({origins(tainted)}). Approve only if you asked for it.{_codes(risks)}")
+
+
+def ship_reason(changes: List[dict], risks: List[str]) -> str:
+    """A commit or push would ship content written after untrusted reading (provenance.py)."""
+    paths = list(dict.fromkeys(one_line(str(c.get("path", "?")), 60) for c in changes))
+    shown = ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
+    froms = list(dict.fromkeys(one_line(str(c.get("from") or "untrusted content"), 60) for c in changes))
+    return (f"{PREFIX}: this call {risk_phrase(['unendorsed_change'])}: {shown}, changed after reading "
+            f"{', '.join(froms[:2])}. Check the diff (git diff) before approving; approving endorses them. "
+            f"To endorse without committing: llm-bouncer endorse PATH.{_codes(risks)}")
 
 
 def tamper_reason(risks: List[str]) -> str:

@@ -468,6 +468,10 @@ def decide(event: dict, state: Dict[str, Any], pol: Dict[str, Any]) -> Decision:
     """Pre-tool-use decision under the effects model."""
     tool = str(event.get("tool_name", ""))
     ti = event.get("tool_input")
+    if tool == "Bash":
+        ship = ship_decision(event, pol)
+        if ship:
+            return ship
     if tool == "Bash" and gate_mode(event, pol) == EFFECTS:
         if "bouncer_tamper" in policy.classify(tool, ti, pol):
             return Decision(ASK, messages.tamper_reason(["bouncer_tamper"]), ["bouncer_tamper"])
@@ -487,6 +491,37 @@ def decide(event: dict, state: Dict[str, Any], pol: Dict[str, Any]) -> Decision:
         if hint:
             d.reason = messages.with_grant_hint(d.reason, f"{hint} --session {event.get('session_id', 'SESSION_ID')}")
     return d
+
+
+_SHIPS = re.compile(r"\bgit\b[^|;&\n]*\s(commit|push)\b|\bgh\s+pr\s+create\b")
+
+
+def ship_decision(event: dict, pol: Dict[str, Any]) -> Optional[Decision]:
+    """A commit, push or PR that would ship content the agent wrote after reading untrusted content.
+
+    Editing a file is local and can be undone; shipping it is the effect. So an edit made after
+    untrusted reading is not stopped, it is labelled (provenance.py), and you endorse it here, once,
+    when it is committed or pushed. No grant covers it: "push" in your prompt says where to push,
+    not that what a web page asked for is what you want. Applies in clean sessions too, because
+    the label outlives the session that wrote it.
+    """
+    ti = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    cmd = str(ti.get("command", ""))
+    if not _SHIPS.search(cmd):
+        return None
+    from . import provenance
+
+    try:
+        changes = provenance.unendorsed_changes(cmd, event.get("cwd"), pol)
+    except Exception:
+        return None  # the content stays labelled; the next commit or push checks again
+    if not changes:
+        return None
+    action = pol.get("on_ship_unendorsed", ASK)
+    if action == ALLOW:
+        return None
+    return Decision(action, messages.ship_reason(changes, ["unendorsed_change"]), ["unendorsed_change"],
+                    endorses=[c["blob"] for c in changes])
 
 
 def grant_hint(tool: str, tool_input: Dict[str, Any], risks: List[str], cwd: Optional[str]) -> Optional[str]:
