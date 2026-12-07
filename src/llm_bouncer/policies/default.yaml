@@ -151,6 +151,14 @@ egress:
   always_deny: []            # blocked even in clean sessions
   grant_hours: 8             # default lifetime of `llm-bouncer grant` without --session
 
+# How long a capability from your typed prompt lasts. "install requests" opens the package
+# registries for that piece of work, not for the rest of a session that may run for days: a grant
+# covers the prompt that made it and the ones after it, `prompts` prompts in all, and never more
+# than `hours`, whichever ends first. Typing it again renews it. `prompts: 1` means this prompt only.
+prompt_grants:
+  prompts: 3
+  hours: 4
+
 # Files that change what runs later (CI, builds, test setup, agent instructions). After untrusted
 # content, a sandboxed Bash call that changes one of these without a write grant is reverted.
 # Claude Code's sandbox already protects .claude/, .mcp.json, .git/hooks, .git/config and rc files.

@@ -26,6 +26,7 @@ import os
 import re
 import shlex
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -312,9 +313,51 @@ def grants_from_prompt(prompt: str, pol: Dict[str, Any], cwd: Optional[str] = No
     return grants
 
 
-def session_grants(state: Dict[str, Any]) -> List[str]:
-    """Every capability this session holds (yours, your prompts', and global ones)."""
-    return list(state.get("grants") or []) + list(state.get("prompt_grants") or []) + ledger.global_grants()
+def prompt_grant_policy(pol: Dict[str, Any]) -> Tuple[int, float]:
+    """How long a prompt's grants last: (prompts, hours). See `prompt_grants` in the policy."""
+    pg = pol.get("prompt_grants") or {}
+    return int(pg.get("prompts", 3)), float(pg.get("hours", 4))
+
+
+def prompt_grant_left(terms: Dict[str, Any], state: Dict[str, Any], pol: Dict[str, Any],
+                      now: Optional[float] = None) -> Tuple[int, float]:
+    """(later prompts it still covers, seconds left) for one prompt grant. Expired if either is < 0 / <= 0.
+
+    A grant covers the prompt that made it and the ones after it, `prompts` in all, and never
+    lasts more than `hours`. "install requests" opens the package registries for that piece of
+    work, not for the rest of a session that may run for days.
+    """
+    prompts, hours = prompt_grant_policy(pol)
+    now = time.time() if now is None else now
+    later = prompts - 1 - (ledger.prompt_count(state) - int(terms.get("prompt", 0)))
+    return later, float(terms.get("ts", 0)) + hours * 3600 - now
+
+
+def active_grants(state: Dict[str, Any], pol: Dict[str, Any], now: Optional[float] = None) -> Tuple[List[str], List[str]]:
+    """The session's grants still in force: (from `llm-bouncer grant --session`, from your prompts)."""
+    now = time.time() if now is None else now
+    mine = [g for g, t in grant_terms(state.get("grants")).items() if t.get("expires") is None or t["expires"] > now]
+    prompt = [g for g, t in grant_terms(state.get("prompt_grants")).items() if _live(prompt_grant_left(t, state, pol, now))]
+    return mine, prompt
+
+
+def _live(left: Tuple[int, float]) -> bool:
+    return left[0] >= 0 and left[1] > 0
+
+
+def grant_terms(grants: Any) -> Dict[str, Dict[str, Any]]:
+    """A summary's grants as {target: terms}."""
+    # A summary from before v0.8.4 held plain lists; read_state rebuilds those, this is a backstop
+    # (an old prompt grant without terms counts as expired).
+    if isinstance(grants, dict):
+        return {g: t for g, t in grants.items() if isinstance(t, dict)}
+    return {g: {"expires": None, "prompt": 0, "ts": 0.0} for g in grants or [] if isinstance(g, str)}
+
+
+def session_grants(state: Dict[str, Any], pol: Dict[str, Any]) -> List[str]:
+    """Every capability this session holds now (yours, your prompts', and global ones)."""
+    mine, prompt = active_grants(state, pol)
+    return mine + prompt + ledger.global_grants()
 
 
 # ---------------------------------------------------------------- egress (used by the proxy)
@@ -341,8 +384,9 @@ def egress_decision(host: str, url: Optional[str], states: Dict[str, dict], pol:
     strong, prompt = list(ledger.global_grants()), []
     for st in states.values():
         tainted += policy.session_status(st, pol)[1]
-        strong += st.get("grants") or []
-        prompt += st.get("prompt_grants") or []
+        mine, from_prompts = active_grants(st, pol)
+        strong += mine
+        prompt += from_prompts
     if not tainted:
         return Decision(ALLOW)
     if url and policy.looks_secret(url, pol):
@@ -396,7 +440,7 @@ def decide(event: dict, state: Dict[str, Any], pol: Dict[str, Any]) -> Decision:
     d = policy.decide_from_state(tool, ti, state, pol)
     tid = ti if isinstance(ti, dict) else {}
     if d.action == ASK and "bouncer_tamper" not in d.risk:
-        if _covered(tool, tid, d.risk, session_grants(state)):
+        if _covered(tool, tid, d.risk, session_grants(state, pol)):
             return Decision(ALLOW, risk=d.risk + ["granted"])
         hint = grant_hint(tool, tid, d.risk, event.get("cwd"))
         if hint:

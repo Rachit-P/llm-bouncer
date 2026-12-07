@@ -36,7 +36,8 @@ except ImportError:  # Windows: no advisory locks; writes are still single os.wr
 from .labels import Label
 from .textnorm import key_hash, norm, url_key
 
-STATE_VERSION = 3  # 2: per-source last_turn, stamped taint, review rows; 3: prompt grants kept apart, origin hosts
+STATE_VERSION = 4  # 2: per-source last_turn, stamped taint, review rows; 3: prompt grants kept apart, origin hosts;
+# 4: grants carry their terms (when and at which prompt they were given, when they expire)
 MAX_HOSTS = 200  # hosts untrusted content was read from, per source type
 MAX_ORIGINS = 3
 MAX_COMMANDS = 5000  # per source type; the oldest are dropped first
@@ -165,9 +166,15 @@ def empty_state() -> dict:
     # taints: source types that tainted the session under the policy in force when they were
     # read. Kept so that later removing a source from taint_sources cannot un-taint old sessions.
     # reviewed_turn: the developer marked everything up to this turn as reviewed (`review`).
-    # grants: capabilities you gave with `llm-bouncer grant --session`. prompt_grants: capabilities
-    # read from your typed prompts; they are weaker (see effects.egress_decision).
-    return {"v": STATE_VERSION, "turn": 0, "sources": {}, "taints": [], "reviewed_turn": 0, "grants": [], "prompt_grants": []}
+    # grants: capabilities you gave with `llm-bouncer grant --session`, {target: {"expires": ts or None}}.
+    # prompt_grants: capabilities read from your typed prompts, {target: {"prompt": n, "ts": ts}};
+    # they are weaker (see effects.egress_decision) and expire (see effects.active_grants).
+    return {"v": STATE_VERSION, "turn": 0, "sources": {}, "taints": [], "reviewed_turn": 0, "grants": {}, "prompt_grants": {}}
+
+
+def prompt_count(state: dict) -> int:
+    """How many prompts the developer has sent in this session."""
+    return int(((state.get("sources") or {}).get("user_typed") or {}).get("count", 0))
 
 
 def _fold(state: dict, row: dict, evicted: Optional[List[str]] = None) -> None:
@@ -181,8 +188,19 @@ def _fold(state: dict, row: dict, evicted: Optional[List[str]] = None) -> None:
         state["reviewed_turn"] = max(int(state.get("reviewed_turn", 0)), turn)
         return
     if row.get("event") == "grant":
-        grants = state.setdefault("prompt_grants" if row.get("source") == "prompt" else "grants", [])
-        grants.extend(g for g in row.get("grants") or [] if isinstance(g, str) and g not in grants)
+        ts = row.get("ts") if isinstance(row.get("ts"), (int, float)) else 0.0
+        if row.get("source") == "prompt":
+            # The prompt that granted it: recorded since v0.8.4, else the prompts counted so far
+            # (its own label is always written just before its grants).
+            n = row.get("prompt") if isinstance(row.get("prompt"), int) else prompt_count(state)
+            grants, terms = state.setdefault("prompt_grants", {}), {"prompt": n, "ts": ts}
+        else:
+            exp = row.get("expires")
+            grants, terms = state.setdefault("grants", {}), {"expires": exp if isinstance(exp, (int, float)) else None}
+        for g in row.get("grants") or []:
+            if isinstance(g, str):  # granting again renews: the latest terms win
+                grants.pop(g, None)
+                grants[g] = dict(terms)
         return
     stype = str(row.get("source_type"))
     if row.get("taints") and stype not in state["taints"]:
@@ -414,13 +432,21 @@ def record_review(session_id: str) -> dict:
     return state
 
 
-def record_grants(session_id: str, grants: List[str], source: str) -> dict:
-    """Capabilities for this session (from a typed prompt or `llm-bouncer grant --session`)."""
+def record_grants(session_id: str, grants: List[str], source: str, expires: Optional[float] = None) -> dict:
+    """Capabilities for this session (from a typed prompt or `llm-bouncer grant --session`).
+
+    A prompt's grants are stamped with the prompt's number; how long they last is policy
+    (`prompt_grants`), decided when they are used. `expires` is for `grant --session --hours`.
+    """
     with _locked(session_id):
         state = read_state(session_id)
         state["turn"] = int(state["turn"]) + 1
         row = {"event": "grant", "session_id": session_id, "turn": state["turn"], "grants": list(grants),
                "source": source, "ts": time.time()}
+        if source == "prompt":
+            row["prompt"] = prompt_count(state)
+        elif expires is not None:
+            row["expires"] = float(expires)
         _add_row(session_id, state, row, [])
         state["ledger_bytes"] = _size(ledger_path(session_id))
         _write_atomic(_state_path(session_id), state)

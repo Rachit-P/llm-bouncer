@@ -4,7 +4,7 @@
 
 AI agents read a lot of text they did not write: web pages, files, command output, MCP tool results. Any of it can contain hidden instructions. `llm-bouncer` keeps a record of *what* the agent read and *where it came from*, and checks every tool call against that record before it runs.
 
-> **Status: v0.8.3.** Labelling, a pre-tool-use gate, an evaluation kit and, new, an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model.
+> **Status: v0.8.4.** Labelling, a pre-tool-use gate, an evaluation kit and, new, an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model.
 
 ## The effects gate (recommended)
 
@@ -13,7 +13,7 @@ A shell can spell anything, so judging commands by their text never ends. An inj
 - **Any sandboxed Bash command runs.** `make docs`, `jq … > out.json`, `$(…)` and scripts no longer prompt.
 - **After untrusted content, every network connection needs a capability.** `llm-bouncer proxy` is the sandbox's network proxy; it blocks hosts nobody granted, before DNS, however the command was spelled.
 - **Changes to CI, build and test-setup files are reverted** unless granted (Claude Code's sandbox already protects `.claude/`, `.git/hooks`, `.git/config` and rc files).
-- **Capabilities come only from you**: your typed prompt ("install requests" grants the package registries, "push" your git remotes, a URL you type its host) or `llm-bouncer grant HOST|write:PATH|mcp:TOOL`.
+- **Capabilities come only from you, and expire**: your typed prompt ("install requests" grants the package registries, "push" your git remotes, a URL you type its host) for that prompt and the next two, at most 4 hours; or `llm-bouncer grant HOST|write:PATH|mcp:TOOL` for 8 hours, or for one session with `--session`.
 
 ```bash
 llm-bouncer setup     # prints the sandbox settings to add to ~/.claude/settings.json

@@ -174,6 +174,33 @@ each one is now written down here and stored explicitly where it matters.
   created and was deleted. The files are now sorted, files crossing the cap are left alone, and
   the cap is reported as not checked.
 
+## 14. Grant lifetime (v0.8.4)
+
+Global grants always expired (`grant_hours`), but a grant from a prompt lasted for the whole
+session: "install the deps" early on still let the session reach pypi.org hours later, after
+untrusted content. Each grant now carries its terms:
+
+```
+            your prompt n names it
+none ──────────────────────────────▶ active ──── prompt n+3 arrives, or 4 hours pass ───▶ expired
+                                       ▲  │
+                                       └──┘ named again: renewed from that prompt
+```
+
+* **Prompt grants** last for the prompt that made them and the ones after it, `prompt_grants.prompts`
+  in all (default 3), and never more than `prompt_grants.hours` (default 4), whichever ends first.
+  Counting prompts rather than tool calls means a long piece of work keeps its grant, and a new
+  piece of work started later does not inherit it.
+* **`grant --session ID`** still lasts until the session ends; with `--hours N` it expires.
+* Expiry is decided when a grant is used, not stored, so changing `prompt_grants` applies to
+  grants already given. The proxy re-checks open connections, so a tunnel opened under a grant is
+  closed once the grant expires.
+* Each grant row records the prompt number that made it. Rows written before v0.8.4 have none; a
+  rebuilt summary takes the number of prompts read so far, which is the same thing, because a
+  prompt's label is always written just before its grants.
+* `llm-bouncer grants SESSION_ID` shows what is left of each one ("through 2 more prompts, at most
+  3h 59m") and leaves out expired ones; `show` keeps every grant in the timeline.
+
 ## Open questions (not changed here)
 
 * **Monitor mode covers only pre-tool-use.** `LLM_BOUNCER_MODE=monitor` logs pre-tool-use decisions
@@ -186,9 +213,6 @@ each one is now written down here and stored explicitly where it matters.
   `taint_sources`. In a clean session the proxy allows everything, so `curl https://any.site` reads
   untrusted text without tainting the session. Tainting on any allowed connection would close this
   but turn every `pip install` into a tainted session; that trade-off needs a decision.
-* **Prompt grants last for the whole session.** Global grants expire (`grant_hours`), prompt grants
-  do not. "Install the deps" early on still lets the session reach pypi.org hours later, after
-  untrusted content.
 * **Activity is a time window.** A session idle for longer than the window (default 4 hours) stops
   holding the proxy to grants, even if one of its background commands is still running.
 

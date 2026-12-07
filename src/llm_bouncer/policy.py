@@ -64,6 +64,10 @@ def _default_text() -> str:
     return _DEFAULT_PATH.read_text(encoding="utf-8")
 
 
+def _positive(value: Any, types) -> bool:
+    return isinstance(value, types) and not isinstance(value, bool) and value > 0
+
+
 def _validate(pol: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("on_echo", "on_risky_after_taint", "on_unlisted_after_taint"):
         if pol.get(key, ASK) not in _ACTIONS:
@@ -76,6 +80,9 @@ def _validate(pol: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(eg, dict) or not isinstance(eg.get("proxy_port", 18877), int) \
             or not all(isinstance(eg.get(k, []), list) for k in ("always_allow", "always_deny")):
         raise PolicyError("egress must be a mapping with an integer proxy_port and always_allow/always_deny lists")
+    pg = pol.get("prompt_grants") or {}
+    if not isinstance(pg, dict) or not _positive(pg.get("prompts", 3), int) or not _positive(pg.get("hours", 4), (int, float)):
+        raise PolicyError("prompt_grants must be a mapping with a positive whole number of prompts and positive hours")
     if not all(isinstance(p, str) for p in pol.get("integrity_paths") or []):
         raise PolicyError("integrity_paths must be a list of glob strings")
     for intent in pol.get("intents") or []:
