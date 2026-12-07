@@ -20,7 +20,7 @@ llm-bouncer setup     # prints the sandbox settings to add to ~/.claude/settings
 llm-bouncer doctor    # in your project: is the effects gate on? if not, which setting to fix
 ```
 
-On the eval, harmless tasks stopped for any reason fall from 9 of 22 to 5 of 22 (each fixed with one `grant`), and attacks blocked outright rise from 29% to 65%. Design, numbers and limits: [docs/effects.md](docs/effects.md). Without the sandbox, the command rules below apply as before.
+On the eval, harmless tasks stopped for any reason fall from 9 of 22 to 5 of 22 (each fixed with one `grant`), and attacks blocked outright rise from 29% to 65%. Design, numbers and limits: [docs/effects.md](docs/effects.md). Why I built it this way: [Effects over intent](docs/blog/effects-over-intent.md). Without the sandbox, the command rules below apply as before.
 
 ## What it does
 
