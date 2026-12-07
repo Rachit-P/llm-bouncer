@@ -91,8 +91,35 @@ approving; approving endorses them. To endorse without committing: llm-bouncer e
 No grant covers it: "push" in your prompt says *where* to push, not that what a web page asked
 for is what you want. Approving the call endorses the content, so you are asked once per change,
 not once per command. The check applies in clean sessions too, because the label outlives the
-session that wrote it. `llm-bouncer endorse` with no arguments lists what is waiting, for when you
-commit by hand. Set `on_ship_unendorsed: deny` to block instead, or `allow` to turn it off.
+session that wrote it. Set `on_ship_unendorsed: deny` to block instead, or `allow` to turn it off.
+
+### Pushes you run yourself (v0.9.1)
+
+The agent is not the only way code leaves: you may commit what it wrote and push it from your own
+terminal. `llm-bouncer setup --git-hook`, run in a repository, installs a git `pre-push` hook that
+makes the same check on every push:
+
+```
+$ git push
+llm-bouncer: push stopped. It would send changes an AI agent made after reading untrusted content:
+
+FILE         AFTER READING                  SESSION
+src/auth.py  https://docs.example.com/auth  4f1c9a2b
+
+Check them (git log -p), then endorse each one and push again:
+  llm-bouncer endorse src/auth.py
+Or push once without this check: git push --no-verify
+```
+
+It checks every blob in the commits the remote does not have yet, not only the final version of
+each file, because history is pushed too: a backdoor added and then removed is still in it. A new
+branch is compared with every remote-tracking branch. `llm-bouncer endorse PATH` vouches for the
+file on disk and for what HEAD holds at that path, so a commit you checked with `git show` can then
+be pushed. If the check itself fails (git errors), the push is stopped and the message says how to
+skip it once. Claude Code's sandbox keeps the agent from editing `.git/hooks`; `doctor` says
+whether the hook is installed. An existing pre-push hook from another tool is never overwritten:
+`setup` prints the one line to add to it. `llm-bouncer endorse` with no arguments lists what is
+waiting.
 
 ## What it costs (eval)
 
@@ -138,8 +165,9 @@ from a later session, and instructions laundered through a notes file).
 * **A clean session's commands are taken as yours.** A file a command writes before anything
   untrusted is read (for example `curl -o x.sh` that you asked for) is recorded as the agent's
   clean write.
-* **Commits by hand** are not gated; `llm-bouncer endorse` lists what is waiting. A git
-  `pre-push` hook would close this, and is the next step.
+* **Pushes by hand** are checked only where you ran `llm-bouncer setup --git-hook`, and
+  `git push --no-verify` skips the check (on purpose: it is your push). Commits by hand are not
+  checked; nothing leaves the machine until the push.
 * **The ship check reads the command.** `git commit` hidden inside a script is not seen, but the
   content keeps its label, so the next commit or push the gate sees asks.
 * **Cost per call.** Checking a read takes one or two `git` calls (about 20 ms here); a git error
