@@ -6,6 +6,7 @@ Claude Code runs a hook as a command, passes JSON on stdin, and reads JSON from 
     llm-bouncer user-prompt       # UserPromptSubmit: label the developer's prompt
     llm-bouncer pre-tool-use      # PreToolUse: allow, ask or deny the next tool call
     llm-bouncer show [SESSION_ID] [--all] [--json]  # sessions table, or one session's timeline
+    llm-bouncer show SESSION_ID --html [--out F]    # the timeline as a self-contained HTML page
     llm-bouncer doctor            # is the effects gate on here? what to fix if not
     llm-bouncer review SESSION_ID # you checked the session: content read so far stops tainting it
     llm-bouncer grant TARGET... [--session ID] [--hours N]  # allow an effect after untrusted content

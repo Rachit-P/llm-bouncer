@@ -9,9 +9,10 @@ import json
 import os
 import sys
 import time
+import urllib.request
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import effects, ledger, messages, policy
+from . import effects, ledger, messages, policy, report
 from .textnorm import one_line
 
 
@@ -224,14 +225,50 @@ def _timeline(sid: str, show_all: bool) -> int:
         print(f"\n`llm-bouncer grants {sid}` lists every grant in full.")
     if len(rows) > len(shown):
         print(f"\n{len(rows) - len(shown)} earlier events hidden; add --all to see them, or --json for raw rows.")
+    print(f"\n`llm-bouncer show {sid} --html` draws this timeline as a page.")
+    return 0
+
+
+def _html(sid: str, out: Optional[str], open_it: bool) -> int:
+    rows = ledger.read_all(sid) + ledger.read_decisions(sid)
+    if not rows:
+        print(f"No ledger for session {sid!r}. `llm-bouncer show` lists sessions.")
+        return 1
+    rows.sort(key=lambda r: float(r.get("ts") or 0))
+    pol = policy.load_policy()
+    status, _ = _status(sid, pol)
+    page = report.render(sid, rows, status, pol, dirty=ledger.is_dirty(sid))
+    if out == "-":
+        sys.stdout.write(page)
+        return 0
+    path = os.path.abspath(out) if out else str(ledger.report_path(sid))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # The page quotes untrusted text the agent read: keep it as private as the ledger it comes from.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(page)
+    url = "file://" + urllib.request.pathname2url(path)
+    print(f"Wrote {path}\nOpen {url}")
+    if open_it:
+        import webbrowser
+
+        webbrowser.open(url)
     return 0
 
 
 def show(args: List[str]) -> int:
-    as_json, show_all = "--json" in args, "--all" in args
-    args = [a for a in args if a not in ("--json", "--all")]
+    usage = "llm-bouncer show [SESSION_ID] [--all] [--json] | show SESSION_ID --html [--out FILE|-] [--open]"
+    out, args, ok = _take(args, "--out")
+    if not ok:
+        return _usage(usage)
+    as_json, show_all, as_html, open_it = ("--json" in args, "--all" in args, "--html" in args, "--open" in args)
+    args = [a for a in args if a not in ("--json", "--all", "--html", "--open")]
     if len(args) > 1 or any(a.startswith("--") for a in args):
-        return _usage("llm-bouncer show [SESSION_ID] [--all] [--json]")
+        return _usage(usage)
+    if (out is not None or open_it) and not as_html or as_html and (as_json or not args):
+        return _usage(usage)
+    if as_html:
+        return _html(args[0], out, open_it)
     if not args:
         if as_json:
             for sid in ledger.sessions():
