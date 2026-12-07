@@ -30,6 +30,7 @@ class OwnRepo:
                                                   "GIT_COMMITTER_EMAIL": "you@example.com"})
         self._git("init", "-q", "-b", "main")
         self._git("config", "user.email", "you@example.com")
+        self._git("config", "user.name", "You")  # CI runners have no global git identity
         self.add({".gitkeep": ""})
 
     def add(self, files):
