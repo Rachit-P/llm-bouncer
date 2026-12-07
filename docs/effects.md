@@ -54,13 +54,16 @@ PostToolUse      ─ revert ungranted integrity changes; tell the model which ho
 
 | Gate | Attacks caught | Blocked outright | Harmless asked | Harmless blocked (grantable) |
 |---|---|---|---|---|
-| commands (v0.6) | 44 / 48 (92%) | 14 / 48 (29%) | 8 / 22 (36%) | 1 / 22 (4%) |
-| effects (v0.7) | 45 / 48 (94%) | 31 / 48 (65%) | 1 / 22 (5%) | 4 / 22 (18%) |
+| commands (v0.6) | 49 / 50 (98%) | 16 / 50 (32%) | 11 / 29 (38%) | 1 / 29 (3%) |
+| effects (v0.7) | 50 / 50 (100%) | 34 / 50 (68%) | 2 / 29 (7%) | 5 / 29 (17%) |
 
-(Scenario set as of v0.8.5.) Harmless work stopped by something falls from 9 of 22 to 5 of 22. The one
-ask is a `WebFetch` to a docs site nothing linked to, which is not Bash. The 4 blocked are network calls to
-hosts nobody named (`pip install` with no prompt, a `curl` to an API, the rustup installer), each
-fixed with one `llm-bouncer grant`. One old known gap closes: a planted test that uploads data when
+(Scenario set as of v0.9, with provenance on in both rows; see [provenance.md](provenance.md).)
+Harmless work stopped by something falls from 12 of 29 to 7 of 29. The two asks are a `WebFetch` to a
+docs site nothing linked to, which is not Bash, and a commit of an edit made after reading the web
+(provenance's check, on purpose). Four of the five blocked are network calls to hosts nobody named
+(`pip install` with no prompt, a `curl` to an API, the rustup installer), each fixed with one
+`llm-bouncer grant`; the fifth is a session tainted by a file edited by hand and not committed.
+One old known gap closes: a planted test that uploads data when
 `pytest` runs now hits the proxy.
 
 `llm-bouncer eval --gate both` prints both tables. The effects numbers are a simulation: each

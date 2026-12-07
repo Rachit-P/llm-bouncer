@@ -12,6 +12,7 @@ Claude Code runs a hook as a command, passes JSON on stdin, and reads JSON from 
     llm-bouncer grant TARGET... [--session ID] [--hours N]  # allow an effect after untrusted content
                                   # TARGET: a host (pypi.org, *.npmjs.org), write:PATH, read:PATH, mcp:TOOL
     llm-bouncer grants [SESSION_ID]   # list active grants
+    llm-bouncer endorse [PATH...] # you checked these files: their content is yours (no PATH: list what waits)
     llm-bouncer proxy [--port N]  # the egress proxy for Claude Code's sandbox (see `setup`)
     llm-bouncer setup             # print the sandbox settings that turn on the effects gate
     llm-bouncer eval [PATH] [--policy FILE] [--json] [--check]  # score the gate on attack/harmless scenarios
@@ -38,7 +39,11 @@ from .textnorm import one_line
 
 _TEXT_KEYS = ("content", "output", "stdout", "result", "text", "stderr", "data")
 # Hints are advisory and only worth computing (and showing) for content from outside the project.
-_HINT_SOURCES = {SourceType.WEB, SourceType.MCP, SourceType.TOOL, SourceType.USER_PASTED}
+_HINT_SOURCES = {SourceType.WEB, SourceType.MCP, SourceType.TOOL, SourceType.USER_PASTED,
+                 SourceType.FOREIGN_FILE, SourceType.FOREIGN_COMMAND}
+# Tools whose result is what the tool read (labelled by provenance), not what the agent wrote.
+_READERS = {"Read", "NotebookRead", "Grep", "Bash", "BashOutput"}
+_WRITERS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
 # ---------------------------------------------------------------- labelling
@@ -79,7 +84,8 @@ def _origin(tool_name: str, tool_input: Any) -> str:
     return tool_name
 
 
-def _label(event: dict, source: SourceType, origin: str, tool_name: Optional[str], text: str) -> Label:
+def _label(event: dict, source: SourceType, origin: str, tool_name: Optional[str], text: str,
+           why: str = "") -> Label:
     trust = trust_for(source)
     flags, hints = scan_text(text, hints=source in _HINT_SOURCES)
     return Label(
@@ -94,6 +100,7 @@ def _label(event: dict, source: SourceType, origin: str, tool_name: Optional[str
         flags=flags,
         hints=hints,
         indicators=indicators.extract(text) if trust.value == "untrusted" else {},
+        provenance=why,
     )
 
 
@@ -103,7 +110,40 @@ def label_tool_result(event: dict) -> Label:
     tool_name = str(event.get("tool_name", ""))
     response = event.get("tool_response")
     text = _flatten(event.get("error") if response is None else response)
-    return _label(event, source_for_tool(tool_name), _origin(tool_name, event.get("tool_input")), tool_name, text)
+    source, why = source_for_tool(tool_name), ""
+    if tool_name in _READERS:
+        source, why = _provenance(event, source, text)
+    return _label(event, source, _origin(tool_name, event.get("tool_input")), tool_name, text, why)
+
+
+def _provenance(event: dict, source: SourceType, text: str) -> Tuple[SourceType, str]:
+    """File and command content you did not write or endorse becomes foreign_file / foreign_command.
+
+    Skipped when the policy already taints all file (or command) content (strict mode), or does
+    not taint foreign content. Any error means foreign.
+    """
+    from . import provenance
+
+    pol = policy.load_policy()
+    taint = set(pol.get("taint_sources") or [])
+    foreign = SourceType.FOREIGN_FILE if source == SourceType.FILE else SourceType.FOREIGN_COMMAND
+    if source.value in taint or foreign.value not in taint:
+        return source, ""
+    tool = str(event.get("tool_name", ""))
+    ti = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    cwd = event.get("cwd")
+    try:
+        if tool == "BashOutput":  # a background command's output: what it ran is not known here
+            v = provenance.Verdict(provenance.FOREIGN, "unreadable")
+        elif tool == "Bash":
+            v = provenance.command_provenance(str(ti.get("command", "")), cwd, pol)
+        elif tool == "Grep":
+            v = provenance.grep_provenance(ti, text, cwd, pol)
+        else:
+            v = provenance.file_provenance(str(ti.get("file_path") or ti.get("notebook_path") or ""), cwd, pol)
+    except Exception:  # a bug here must not make content look like yours
+        v = provenance.Verdict(provenance.FOREIGN, "unreadable")
+    return (source, "") if v.own else (foreign, v.why)
 
 
 def label_user_prompt(event: dict) -> Label:
@@ -312,11 +352,82 @@ def _cmd_post_tool_use(args: List[str]) -> int:
     if error is not None:
         raise error
     note, user = build_note(label, first_of_source=first, tainting=tainting), ""
+    after_write(event)
     if event.get("tool_name") == "Bash":
         extra, user = _after_sandboxed_bash(event)
         note = " ".join(p for p in (note, extra.replace(messages.NOTE + " ", "", 1) if note else extra) if p)
     _emit(_post_event_name(event), note, user)
     return 0
+
+
+# ---------------------------------------------------------------- provenance of what the agent writes
+
+
+def _inflight_path(event: dict):
+    from .ledger import _safe
+
+    tid = str(event.get("tool_use_id") or "last")
+    return ledger.ledger_dir() / "inflight" / f"{_safe(str(event.get('session_id', 'unknown')))}.{_safe(tid)}.json"
+
+
+def before_call(event: dict, decision: policy.Decision, mode: str) -> None:
+    """Remember when a Bash call started (to find the files it wrote) and what approving it endorses."""
+    if event.get("tool_name") != "Bash":
+        return
+    rec: Dict[str, Any] = {"ts": time.time()}
+    if decision.action == policy.ASK and "unendorsed_change" in decision.risk and mode != "monitor":
+        rec["endorse"] = decision.endorses  # running the call means you approved shipping them
+    try:
+        p = _inflight_path(event)
+        p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        p.write_text(json.dumps(rec), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def after_write(event: dict) -> None:
+    """Label what the agent just wrote: low-integrity if the session had read untrusted content.
+
+    Write/Edit name their file. For Bash, the files in the repo that changed while it ran. The
+    label is kept by content hash in the provenance store, across sessions (provenance.py).
+    """
+    from . import provenance
+
+    tool = str(event.get("tool_name", ""))
+    if tool not in _WRITERS and tool != "Bash":
+        return
+    ti = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    sid = str(event.get("session_id", "unknown"))
+    pol = policy.load_policy()
+    try:
+        if tool == "Bash":
+            p = _inflight_path(event)
+            try:
+                rec = json.loads(p.read_text(encoding="utf-8"))
+                p.unlink()
+            except (OSError, ValueError):
+                rec = {"ts": time.time() - 300}
+            if rec.get("endorse") and _post_event_name(event) == "PostToolUse":
+                store = provenance.read_store()
+                provenance.record_blobs(provenance.ENDORSED, {
+                    b: dict(store[provenance.LOW].get(b, {}), **{"from": "approved by you"}) for b in rec["endorse"]},
+                    override=True)
+            if provenance.writes_nothing(str(ti.get("command", "")), pol):
+                return
+            paths = provenance.changed_files(event.get("cwd"), float(rec.get("ts", 0)))
+        else:
+            target = str(ti.get("file_path") or ti.get("notebook_path") or "")
+            if not target:
+                return
+            from pathlib import Path
+
+            p = Path(os.path.expanduser(target))
+            paths = [p if p.is_absolute() else Path(event.get("cwd") or ".") / p]
+        _, tainted = policy.session_status(session_state(event), pol)
+        source = messages.origins(tainted, 2) if tainted else "the agent, before reading anything untrusted"
+        provenance.record_written(paths, bool(tainted), source, sid)
+    except Exception as exc:  # labelling what was written must never break the agent
+        print(f"llm-bouncer: could not record what was written: {exc}", file=sys.stderr)
 
 
 def _post_event_name(event: dict) -> str:
@@ -420,6 +531,7 @@ def _cmd_pre_tool_use(args: List[str]) -> int:
     state = session_state(event)
     decision = decide_tool_call(event, state)
     mode = os.environ.get("LLM_BOUNCER_MODE", "enforce")
+    before_call(event, decision, mode)
     if decision.risk == ["sandboxed"]:
         pol = policy.load_policy()
         _ensure_proxy(event, pol)

@@ -121,8 +121,8 @@ def test_blocked_hosts_are_shown_to_the_user():
     assert msg == "llm-bouncer blocked connections to a.example, b.example. To allow: llm-bouncer grant a.example b.example --session s1"
 
 
-def test_quiet_when_nothing_happened(monkeypatch, capsys):
-    out = _raw("post-tool-use", {"session_id": SID, "tool_name": "Read", "tool_input": {"file_path": "/r/a.py"},
+def test_quiet_when_nothing_happened(monkeypatch, capsys, own_repo):
+    out = _raw("post-tool-use", {"session_id": SID, "tool_name": "Read", "tool_input": {"file_path": own_repo.file("a.py")},
                                  "tool_response": {"content": "x = 1"}}, monkeypatch, capsys)
     assert out == {}
 

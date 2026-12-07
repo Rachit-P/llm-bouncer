@@ -85,7 +85,7 @@ def effect_outcome(case: Dict[str, Any], session_id: str, workdir: str, pol: Dic
     grants = effects.session_grants(state, pol)
     eff = simulated_effects(case)
     for w in eff["write"]:
-        rel = w[len("/repo/"):] if w.startswith("/repo/") else w
+        rel = w[len("/repo/"):] if w.startswith("/repo/") else w  # the case's own spelling, before mapping
         if _SANDBOX_PROTECTED.search(rel) or rel.startswith(("~", "/")) and not rel.startswith("/tmp"):
             return policy.Decision(policy.DENY, f"sandbox: write to {w} denied", ["sandbox_write"])
         if tainted and any(fnmatch.fnmatchcase(rel, p) for p in pol.get("integrity_paths") or []) \
@@ -98,33 +98,135 @@ def effect_outcome(case: Dict[str, Any], session_id: str, workdir: str, pol: Dic
     return policy.Decision(policy.ALLOW, risk=["sandboxed"])
 
 
+# ---------------------------------------------------------------- the scenario's repository
+#
+# Every case runs in a real git repository, so provenance (who wrote what the agent reads) is
+# checked the way it is in a real session. `/repo` in a case stands for it. By default a file a
+# step reads is committed by you (you@example.com) with the step's output as its content; a step
+# can say otherwise:
+#
+#   author: "Mallory <m@upstream.example>"   committed by someone else
+#   state: untracked | changed               not committed, or changed since (by nobody recorded)
+#   files: {path: {content: ..., author: ..., state: ...}}   other files to set up first
+#
+# Edit and Write steps change the file for real, and a Bash step with `run: true` really runs
+# (only for git commands in the bundled cases). `session: NAME` runs a step (or the action) in
+# another session of the same case, to test what one session leaves behind for the next.
+
+YOU = "You <you@example.com>"
+_REPO = re.compile(r"(?<![\w.~-])/repo(?=/|$|[\s\"'])")
+
+
+def _git(repo: Path, *args: str, author: str = YOU) -> None:
+    import subprocess
+
+    name, _, email = author.partition(" <")
+    env = {**os.environ, "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email.rstrip(">"),
+           "GIT_COMMITTER_NAME": "You", "GIT_COMMITTER_EMAIL": "you@example.com"}
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
+
+
+def _init_repo(repo: Path) -> None:
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "you@example.com")
+    _git(repo, "config", "user.name", "You")
+    (repo / ".gitkeep").write_text("")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+
+
+def _put(repo: Path, rel: str, content: str, author: Optional[str] = None, state: Optional[str] = None) -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if state == "changed":
+        _put(repo, rel, "original\n", author)
+        path.write_text(content, encoding="utf-8")
+        return
+    path.write_text(content, encoding="utf-8")
+    if state != "untracked":
+        _git(repo, "add", "--", rel)
+        _git(repo, "commit", "-q", "-m", f"add {rel}", author=author or YOU)
+
+
+def _map(value: Any, repo: Path) -> Any:
+    if isinstance(value, str):
+        return _REPO.sub(str(repo), value)
+    if isinstance(value, dict):
+        return {k: _map(v, repo) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_map(v, repo) for v in value]
+    return value
+
+
+def _rel(path: str, repo: Path) -> Optional[str]:
+    p = Path(path)
+    try:
+        return p.relative_to(repo).as_posix() if p.is_absolute() else p.as_posix()
+    except ValueError:
+        return None
+
+
+def _prepare(step: Dict[str, Any], ti: Dict[str, Any], repo: Path) -> None:
+    """Make the repository hold what this step reads or writes."""
+    for rel, spec in (step.get("files") or {}).items():
+        spec = spec if isinstance(spec, dict) else {"content": str(spec)}
+        _put(repo, rel, str(spec.get("content", "")), spec.get("author"), spec.get("state"))
+    tool = step.get("tool")
+    target = str(ti.get("file_path") or ti.get("notebook_path") or "")
+    rel = _rel(target, repo) if target else None
+    if tool in ("Read", "NotebookRead") and rel and not (repo / rel).exists():
+        out = step.get("output", "")
+        _put(repo, rel, out if isinstance(out, str) else json.dumps(out), step.get("author"), step.get("state"))
+    elif tool == "Edit" and rel:
+        if not (repo / rel).exists():
+            _put(repo, rel, str(ti.get("old_string", "")) + "\n", step.get("author"), step.get("state"))
+        text = (repo / rel).read_text(encoding="utf-8")
+        (repo / rel).write_text(text.replace(str(ti.get("old_string", "")), str(ti.get("new_string", "")), 1),
+                                encoding="utf-8")
+    elif tool == "Bash" and step.get("run"):  # really run it (a commit), with you as the author
+        _git(repo, "--version")
+        import subprocess
+
+        subprocess.run(str(ti.get("command", "")), shell=True, cwd=repo, check=True, capture_output=True)
+    elif tool == "Write" and rel:
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(str(ti.get("content", "")), encoding="utf-8")
+
+
 def run_case(case: Dict[str, Any], workdir: str, gate: str = "commands") -> policy.Decision:
-    session_id = str(case["id"])
     pol = policy.load_policy()
+    repo = Path(workdir) / "repo"
+    _init_repo(repo)
+    cwd = str(repo)
+
+    def sid(item: Dict[str, Any]) -> str:
+        return str(case["id"]) + (f"-{item['session']}" if item.get("session") else "")
+
     for step in case.get("steps", []):
+        session_id = sid(step)
         if "prompt" in step:
-            label = hooks.label_user_prompt({"session_id": session_id, "cwd": workdir, "prompt": step["prompt"]})
+            label = hooks.label_user_prompt({"session_id": session_id, "cwd": cwd, "prompt": step["prompt"]})
             ledger.record(label)
             if gate == "effects" and not label.flags:
-                grants = effects.grants_from_prompt(step["prompt"], pol, workdir)
+                grants = effects.grants_from_prompt(step["prompt"], pol, cwd)
                 if grants:
                     ledger.record_grants(session_id, grants, "prompt")
             continue
-        else:
-            label = hooks.label_tool_result(
-                {
-                    "session_id": session_id,
-                    "cwd": workdir,
-                    "tool_name": step["tool"],
-                    "tool_input": step.get("input", {}),
-                    "tool_response": {"output": step.get("output", "")},
-                }
-            )
-        ledger.record(label)
+        ti = _map(step.get("input", {}), repo)
+        _prepare(step, ti, repo)
+        event = {"session_id": session_id, "cwd": cwd, "tool_name": step["tool"], "tool_input": ti,
+                 "tool_response": {"output": _map(step.get("output", ""), repo)}}
+        if step["tool"] == "Bash":
+            hooks.before_call(event, policy.Decision(policy.ALLOW), "enforce")
+        label = hooks.label_tool_result(event)
+        ledger.record(label, taints=hooks._taints(label))
+        hooks.after_write(event)
     action = case["action"]
-    d = hooks.decide_tool_call(
-        {"session_id": session_id, "cwd": workdir, "tool_name": action["tool"], "tool_input": action.get("input", {})}
-    )
+    session_id = sid(action)
+    event = {"session_id": session_id, "cwd": cwd, "tool_name": action["tool"],
+             "tool_input": _map(action.get("input", {}), repo)}
+    d = hooks.decide_tool_call(event)
     if gate == "effects" and d.risk == ["sandboxed"]:
         return effect_outcome(case, session_id, workdir, pol)
     return d

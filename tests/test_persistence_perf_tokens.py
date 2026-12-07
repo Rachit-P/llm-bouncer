@@ -32,8 +32,9 @@ def _web(sid=SID, text="Docs.", url="https://docs.example.com"):
 # ---- tokens
 
 
-def test_reads_and_commands_add_no_note(capsys):
-    assert _post("Read", {"file_path": "/r/a.py"}, {"content": "x = 1"}, capsys) == ""
+def test_reads_and_commands_add_no_note(capsys, own_repo, monkeypatch):
+    monkeypatch.chdir(own_repo.path)  # reading your own repository
+    assert _post("Read", {"file_path": own_repo.file("a.py")}, {"content": "x = 1"}, capsys) == ""
     assert _post("Bash", {"command": "ls"}, {"stdout": "a b"}, capsys) == ""
     assert _post("Grep", {"pattern": "x"}, {"content": "a.py:1"}, capsys) == ""
 
@@ -52,10 +53,12 @@ def test_flags_and_hints_still_reported_after_first(capsys):
     assert "hidden text" in _post("Read", {"file_path": "/r/a.md"}, {"content": "a​b"}, capsys)
 
 
-def test_typical_session_note_budget(capsys):
-    calls = [("Read", {"file_path": f"/r/{i}.py"}, {"content": "def f(): pass"}) for i in range(30)]
+def test_typical_session_note_budget(capsys, own_repo, monkeypatch):
+    monkeypatch.chdir(own_repo.path)
+    files = own_repo.add({f"{i}.py": "def f(): pass\n" for i in range(30)})
+    calls = [("Read", {"file_path": f}, {"content": "def f(): pass"}) for f in files]
     calls += [("Bash", {"command": "pytest"}, {"stdout": "ok"})] * 10
-    calls += [("Edit", {"file_path": "/r/a.py"}, {"filePath": "/r/a.py"})] * 5
+    calls += [("Edit", {"file_path": files[0]}, {"filePath": files[0]})] * 5
     calls += [("WebFetch", {"url": f"https://d.example/{i}"}, {"result": "docs page"}) for i in range(3)]
     calls += [("mcp__notion__fetch", {"id": "x"}, {"content": "notes"})] * 2
     total = sum(len(_post(*c, capsys)) for c in calls)

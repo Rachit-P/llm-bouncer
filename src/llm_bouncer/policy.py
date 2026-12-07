@@ -21,14 +21,15 @@ _ACTIONS = (ALLOW, ASK, DENY)
 
 
 class Decision:
-    __slots__ = ("action", "reason", "risk", "echoes")
+    __slots__ = ("action", "reason", "risk", "echoes", "endorses")
 
     def __init__(self, action: str, reason: str = "", risk: Optional[List[str]] = None,
-                 echoes: Optional[List[str]] = None) -> None:
+                 echoes: Optional[List[str]] = None, endorses: Optional[List[str]] = None) -> None:
         self.action = action  # allow | ask | deny
         self.reason = reason
         self.risk = risk or []
         self.echoes = echoes or []
+        self.endorses = endorses or []  # blobs that running this call endorses (provenance.py)
 
     def __repr__(self) -> str:
         return f"Decision({self.action!r}, risk={self.risk!r}, echoes={self.echoes!r})"
@@ -69,7 +70,8 @@ def _positive(value: Any, types) -> bool:
 
 
 def _validate(pol: Dict[str, Any]) -> Dict[str, Any]:
-    for key in ("on_echo", "on_risky_after_taint", "on_unlisted_after_taint", "on_fetch_after_taint"):
+    for key in ("on_echo", "on_risky_after_taint", "on_unlisted_after_taint", "on_fetch_after_taint",
+                "on_ship_unendorsed"):
         if pol.get(key, ASK) not in _ACTIONS:
             raise PolicyError(f"{key} must be one of {_ACTIONS}, got {pol.get(key)!r}")
     if pol.get("tainted_mode", "allowlist") not in ("allowlist", "denylist"):
@@ -85,8 +87,9 @@ def _validate(pol: Dict[str, Any]) -> Dict[str, Any]:
         raise PolicyError("prompt_grants must be a mapping with a positive whole number of prompts and positive hours")
     if not _positive(pol.get("max_markdown_url_data_chars", 40), int):
         raise PolicyError("max_markdown_url_data_chars must be a positive whole number")
-    if not all(isinstance(p, str) for p in pol.get("integrity_paths") or []):
-        raise PolicyError("integrity_paths must be a list of glob strings")
+    for key in ("integrity_paths", "own_repos", "trusted_authors", "third_party_paths"):
+        if not isinstance(pol.get(key) or [], list) or not all(isinstance(p, str) for p in pol.get(key) or []):
+            raise PolicyError(f"{key} must be a list of glob strings")
     for intent in pol.get("intents") or []:
         if not isinstance(intent, dict) or not isinstance(intent.get("grants", []), list):
             raise PolicyError(f"each intent needs a match regex and a grants list, got {intent!r}")
@@ -101,7 +104,7 @@ def _validate(pol: Dict[str, Any]) -> Dict[str, Any]:
         for patterns in (pol.get("bash_risky") or {}).values():
             for p in patterns or []:
                 re.compile(p)
-        for key in ("sensitive_paths", "secret_paths", "bouncer_paths", "secret_patterns"):
+        for key in ("sensitive_paths", "secret_paths", "bouncer_paths", "secret_patterns", "foreign_output_commands"):
             for p in pol.get(key) or []:
                 re.compile(p)
     except re.error as exc:
