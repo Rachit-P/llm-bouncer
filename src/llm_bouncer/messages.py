@@ -39,6 +39,8 @@ RISKS: Dict[str, str] = {
     "secret_in_url": "puts something that looks like a secret in a URL",
     "secret_in_search": "puts something that looks like a secret in a web search",
     "egress": "connects to the network",
+    "fetch_egress": "fetches a page from a host nobody granted (whatever is in a URL reaches that host)",
+    "markdown_exfil": "writes a Markdown or HTML image or link whose URL carries data (an image loads by itself when shown)",
     "local_address": "connects to this machine or a cloud metadata address",
 }
 
@@ -133,6 +135,12 @@ def egress_reason(host: str, tainted: List[dict], is_source: bool) -> str:
     return (f"{PREFIX}: blocked a connection to {host}{why}. This session has read untrusted content "
             f"({origins(tainted)}) and {host} has no grant. If you asked for it, run: llm-bouncer grant {host}"
             f"{_codes(['egress'])}")
+
+
+def fetch_reason(host: str, tainted: List[dict], is_source: bool) -> str:
+    why = " (it is also where the untrusted content came from)" if is_source else ""
+    return (f"{PREFIX}: this call {risk_phrase(['fetch_egress'])}: {one_line(host, 80)}{why}. This session has read "
+            f"untrusted content ({origins(tainted)}). Approve only if you asked for it.{_codes(['fetch_egress'])}")
 
 
 def gate_error(exc: BaseException) -> str:

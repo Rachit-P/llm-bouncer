@@ -16,6 +16,9 @@ on_echo: deny        # deny | ask
 on_risky_after_taint: ask   # ask | deny | allow
 # What to do with a call that is not risky but is not on the allowlist below (tainted sessions).
 on_unlisted_after_taint: ask   # ask | deny | allow
+# What to do when WebFetch asks for a host with no grant (tainted sessions). Following a link
+# exactly as untrusted content wrote it is allowed; a URL the agent built or changed is not.
+on_fetch_after_taint: ask   # ask | deny | allow
 
 # Risky Bash commands, by category (Python regex, case-insensitive).
 bash_risky:
@@ -93,6 +96,10 @@ mcp_risky_verbs: [send, post, create, delete, remove, update, write, push, merge
 
 # A fetched URL with a very long query string, query value or path segment may be smuggling data out.
 max_fetch_query_chars: 120
+# An image or link in Markdown/HTML the agent writes or sends (PR body, comment, chat message,
+# README) is risky when its URL carries a secret or a query value (for images, also a path segment)
+# longer than this. An image loads by itself when the text is shown, so its URL is a way out.
+max_markdown_url_data_chars: 40
 
 # ---------------------------------------------------------------- after untrusted content
 # The red-team showed a list of "risky" commands cannot keep up with a shell (quoting tricks,
