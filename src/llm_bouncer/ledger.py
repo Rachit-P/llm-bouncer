@@ -88,6 +88,11 @@ def _decisions_path(session_id: str) -> Path:
     return ledger_dir() / f"{_safe(session_id)}.decisions.jsonl"
 
 
+def report_path(session_id: str) -> Path:
+    """Where `show --html` writes a session's page: beside its ledger, so it is pruned with it."""
+    return ledger_dir() / f"{_safe(session_id)}.report.html"
+
+
 def _ensure_dir() -> Path:
     d = ledger_dir()
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -592,7 +597,7 @@ def sessions() -> List[str]:
 
 
 _OWN_FILE = re.compile(
-    r"^(?:[A-Za-z0-9_.-]+\.(?:jsonl|decisions\.jsonl|state\.json|lock|hashes|dirty)"
+    r"^(?:[A-Za-z0-9_.-]+\.(?:jsonl|decisions\.jsonl|state\.json|lock|hashes|dirty|report\.html)"
     r"|policy\.cache\.json|grants\.json|egress\.log|[A-Za-z0-9_.-]+\.snap\.json|\.[A-Za-z0-9_.-]+\.\d+\.tmp|\.policy\.cache\.\d+\.tmp)$"
 )
 

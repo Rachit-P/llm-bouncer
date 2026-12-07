@@ -76,6 +76,7 @@ Copy [`examples/settings.example.json`](examples/settings.example.json) into you
 ```bash
 llm-bouncer show                 # recent sessions: state, what untrusted content was read, asks and blocks
 llm-bouncer show <session_id>    # one session's timeline (--all for every event, --json for raw ledger rows)
+llm-bouncer show <session_id> --html  # the same timeline as a page: what was read, when it got tainted, what was stopped
 llm-bouncer grants <session_id>  # active grants, by scope and kind, with expiry
 llm-bouncer doctor               # is the effects gate on in this project, and what to change if not
 ```
@@ -85,6 +86,14 @@ SESSION   STATE    LAST ACTIVE  UNTRUSTED READ  ASKED  BLOCKED
 4f1c…     tainted  3m ago       web 2, mcp 1    2      1
 9a07…     clean    2h 5m ago    -               0      0
 ```
+
+### Seeing a session at a glance
+
+`llm-bouncer show <session_id> --html` turns a session into one self-contained page: a strip of the whole session, coloured by whether it was clean or tainted at each step, and a timeline that marks the exact read that tainted it and every call that was asked about or blocked. Click an event to see the instruction-like sentences, hidden content and URLs found in what was read, or the reason a call was stopped.
+
+![A session timeline: a web page with a hidden HTML comment taints the session at turn 6, the curl | sh it asked for is blocked, and a later review clears the taint](docs/img/show-html.png)
+
+The page is written next to the ledger (`--out FILE` to put it elsewhere, `--out -` for stdout, `--open` to open it) and is private to your user, like the ledger. It is built for reading attacker-written text safely: everything is escaped, nothing from the ledger becomes a link, invisible characters show as `⟨U+200B⟩`, and its Content-Security-Policy allows no scripts or requests, so opening it contacts no one.
 
 Ledgers are stored per session in `~/.llm-bouncer/sessions/`, outside the project so the agent changing directory cannot lose them and `git add -A` cannot commit them. Set `LLM_BOUNCER_DIR` to change the location.
 
