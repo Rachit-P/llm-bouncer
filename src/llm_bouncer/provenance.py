@@ -46,7 +46,7 @@ import shlex
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import ledger
 
@@ -445,19 +445,73 @@ def unendorsed_changes(command: str, cwd: Optional[str], pol: Dict[str, Any]) ->
 
 
 def endorse_paths(paths: Iterable[str], cwd: Optional[str]) -> List[str]:
-    """`llm-bouncer endorse`: you checked these files; their current content is yours."""
+    """`llm-bouncer endorse`: you checked these files; their content is yours.
+
+    Both what is on disk and what HEAD holds at that path, so a change you committed by hand and
+    checked with `git show` can then be pushed.
+    """
     entries, done = {}, []
     for path in paths:
         p = Path(os.path.expanduser(path))
         p = p if p.is_absolute() else Path(cwd or ".") / p
         files = [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
         for f in files:
-            blob = file_blob(f)
-            if blob:
+            blobs = [file_blob(f)]
+            root = repo_root(f)
+            if root is not None:
+                head = _git(root, "rev-parse", "-q", "--verify", f"HEAD:{f.resolve().relative_to(root).as_posix()}")
+                blobs.append(head.strip() if head else None)
+            for blob in filter(None, blobs):
                 entries[blob] = {"path": str(f), "from": "endorsed by you"}
+            if any(blobs):
                 done.append(str(f))
     record_blobs(ENDORSED, entries, override=True)
     return done
+
+
+# ---------------------------------------------------------------- your own pushes (git pre-push hook)
+
+_ZERO = re.compile(r"^0+$")
+
+
+def unendorsed_in_push(root: Path, updates: Iterable[Tuple[str, str, str, str]]) -> List[dict]:
+    """Low-integrity content in what a `git push` sends, for the git pre-push hook.
+
+    `updates` are the lines git gives the hook: (local ref, local sha, remote ref, remote sha).
+    Every blob in the pushed commits that the remote does not have yet is checked, intermediate
+    versions included: history is pushed too. A new branch is compared with every remote-tracking
+    branch. Returns store entries ({"path", "from", "session", "blob"}).
+    """
+    store = read_store()
+    if not store[LOW]:
+        return []
+    found: Dict[str, dict] = {}
+    for _local_ref, local_sha, _remote_ref, remote_sha in updates:
+        if _ZERO.match(local_sha):
+            continue  # deleting a remote branch sends nothing
+        known = not _ZERO.match(remote_sha) and _git(root, "cat-file", "-e", f"{remote_sha}^{{commit}}") is not None
+        rng = [local_sha, "--not", remote_sha] if known else [local_sha, "--not", "--remotes"]
+        out = _git(root, "rev-list", "--objects", *rng)
+        if out is None:
+            raise RuntimeError(f"git rev-list failed for {local_sha}")
+        for line in out.splitlines():
+            sha, _, path = line.partition(" ")
+            if sha in store[LOW] and sha not in found:
+                found[sha] = dict(store[LOW][sha], path=path or store[LOW][sha].get("path", "?"), blob=sha)
+    return list(found.values())
+
+
+def hooks_dir(root: Path) -> Optional[Path]:
+    """Where git looks for this repo's hooks (core.hooksPath if set)."""
+    custom = (_git(root, "config", "core.hooksPath") or "").strip()
+    if custom:
+        p = Path(os.path.expanduser(custom))
+        return p if p.is_absolute() else root / p
+    out = _git(root, "rev-parse", "--git-path", "hooks")
+    if not out or not out.strip():
+        return None
+    p = Path(out.strip())
+    return p if p.is_absolute() else root / p
 
 
 # ---------------------------------------------------------------- what the agent writes

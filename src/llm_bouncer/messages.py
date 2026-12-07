@@ -123,6 +123,23 @@ def ship_reason(changes: List[dict], risks: List[str]) -> str:
             f"To endorse without committing: llm-bouncer endorse PATH.{_codes(risks)}")
 
 
+def push_blocked(changes: List[dict]) -> str:
+    """The git pre-push hook stopped a push you ran yourself (shown in your terminal)."""
+    rows = [[one_line(str(c.get("path", "?")), 60), one_line(str(c.get("from") or "untrusted content"), 60),
+             one_line(str(c.get("session", "?")), 12)] for c in changes]
+    first = one_line(str(changes[0].get("path", "PATH")), 60) if changes else "PATH"
+    return (f"{PREFIX}: push stopped. It would send changes an AI agent made after reading untrusted content:\n\n"
+            + table(["FILE", "AFTER READING", "SESSION"], rows)
+            + f"\n\nCheck them (git log -p), then endorse each one and push again:\n"
+            f"  llm-bouncer endorse {first}\n"
+            "Or push once without this check: git push --no-verify")
+
+
+def push_check_failed(exc: object) -> str:
+    return (f"{PREFIX}: could not check this push ({one_line(exc, 150)}), so it stopped it.\n"
+            "Push once without this check: git push --no-verify")
+
+
 def tamper_reason(risks: List[str]) -> str:
     return f"{PREFIX}: this call {risk_phrase(['bouncer_tamper'])}. Approve only if you asked for it.{_codes(risks)}"
 

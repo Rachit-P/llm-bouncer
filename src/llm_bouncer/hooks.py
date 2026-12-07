@@ -15,6 +15,8 @@ Claude Code runs a hook as a command, passes JSON on stdin, and reads JSON from 
     llm-bouncer endorse [PATH...] # you checked these files: their content is yours (no PATH: list what waits)
     llm-bouncer proxy [--port N]  # the egress proxy for Claude Code's sandbox (see `setup`)
     llm-bouncer setup             # print the sandbox settings that turn on the effects gate
+    llm-bouncer setup --git-hook  # in a repo: check your own `git push` like the agent's
+    llm-bouncer pre-push REMOTE URL   # the git pre-push hook itself (git runs it)
     llm-bouncer eval [PATH] [--policy FILE] [--json] [--check]  # score the gate on attack/harmless scenarios
 
 Set LLM_BOUNCER_MODE=monitor to log pre-tool-use decisions without enforcing them.

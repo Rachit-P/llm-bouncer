@@ -1,4 +1,5 @@
-"""Commands for people (not hooks): review, grant, grants, setup, show, doctor.
+"""Commands for people (not Claude Code hooks): review, grant, grants, endorse, setup, show, doctor,
+and the git pre-push hook that checks pushes you run yourself.
 
 Unlike the hooks, these fail loudly: a typo should be seen, not swallowed.
 """
@@ -7,9 +8,11 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sys
 import time
 import urllib.request
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import effects, ledger, messages, policy, report
@@ -144,7 +147,87 @@ def grants(args: List[str]) -> int:
     return 0
 
 
+HOOK_MARK = "llm-bouncer pre-push"
+
+
+def _hook_script() -> str:
+    return f"""#!/bin/sh
+# Installed by `llm-bouncer setup --git-hook`. Stops a push that would send changes an AI agent
+# made after reading untrusted content, until you check and endorse them (`llm-bouncer endorse`).
+# Skip it once with `git push --no-verify`.
+if command -v llm-bouncer >/dev/null 2>&1; then exec {HOOK_MARK} "$@"; fi
+exec {shlex.quote(sys.executable)} -m llm_bouncer.hooks pre-push "$@"
+"""
+
+
+def git_hook_status(cwd: str) -> Tuple[str, Optional[Path]]:
+    """("installed" | "missing" | "other" | "no-repo", the hook's path)."""
+    from . import provenance
+
+    root = provenance.repo_root(Path(cwd))
+    hooks = provenance.hooks_dir(root) if root else None
+    if hooks is None:
+        return "no-repo", None
+    path = hooks / "pre-push"
+    if not path.exists():
+        return "missing", path
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "other", path
+    return ("installed" if HOOK_MARK in text or "llm_bouncer.hooks pre-push" in text else "other"), path
+
+
+def install_git_hook(cwd: str) -> int:
+    """`setup --git-hook`: the same check as `git push` from the agent, for pushes you run yourself."""
+    state, path = git_hook_status(cwd)
+    if state == "no-repo":
+        print("llm-bouncer setup --git-hook: run it inside the git repository to protect", file=sys.stderr)
+        return 2
+    if state == "installed":
+        print(f"✓ the pre-push hook is already installed: {path}")
+        return 0
+    if state == "other":
+        print(f"{path} is another tool's pre-push hook, so it was left alone. Add this line to it:\n")
+        print(f'  {HOOK_MARK} "$@" || exit 1')
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_hook_script(), encoding="utf-8")
+    path.chmod(0o755)
+    print(f"✓ installed {path}")
+    print("  `git push` now stops if it would send changes the agent made after reading untrusted content.")
+    print("  Claude Code's sandbox keeps the agent from changing .git/hooks.")
+    return 0
+
+
+def pre_push(args: List[str]) -> int:
+    """The git pre-push hook. git passes `REMOTE URL` and one line per ref on stdin."""
+    from . import provenance
+
+    updates = []
+    for line in sys.stdin.read().splitlines():
+        parts = line.split()
+        if len(parts) == 4:
+            updates.append((parts[0], parts[1], parts[2], parts[3]))
+    try:
+        root = provenance.repo_root(Path(os.getcwd()))
+        if root is None:
+            return 0
+        changes = provenance.unendorsed_in_push(root, updates)
+    except Exception as exc:  # fail closed: you can always skip the check once
+        print(messages.push_check_failed(exc), file=sys.stderr)
+        return 1
+    if changes:
+        print(messages.push_blocked(changes), file=sys.stderr)
+        return 1
+    return 0
+
+
 def setup(args: List[str]) -> int:
+    if args == ["--git-hook"]:
+        return install_git_hook(os.getcwd())
+    if args:
+        return _usage("llm-bouncer setup [--git-hook]")
     port = effects.proxy_port(policy.load_policy())
     settings = {
         "sandbox": {
@@ -165,6 +248,7 @@ def setup(args: List[str]) -> int:
     print("Sandboxed Bash calls then run without command rules; llm-bouncer decides their network and file effects.")
     print("Both proxy ports must point at llm-bouncer, or Bash falls back to the command rules.")
     print("Then run `llm-bouncer doctor` in your project to check that the effects gate is on.")
+    print("In each repository, `llm-bouncer setup --git-hook` gives your own `git push` the same check as the agent's.")
     return 0
 
 
@@ -330,7 +414,7 @@ def doctor(args: List[str]) -> int:
     if info == {}:
         ok = False
         print(f"✗ something that is not llm-bouncer is listening on 127.0.0.1:{port}")
-        print(f"    fix: stop it, or set egress.proxy_port in your policy and the sandbox ports to a free pair")
+        print("    fix: stop it, or set egress.proxy_port in your policy and the sandbox ports to a free pair")
     elif info and proxy.stale(info):
         print(f"  egress proxy on 127.0.0.1:{port} is stale ({'; '.join(proxy.stale(info))}); "
               "the hooks restart it on your next prompt")
@@ -341,6 +425,15 @@ def doctor(args: List[str]) -> int:
         print("  egress proxy is not running (not needed while the effects gate is off)")
     else:
         print("  egress proxy is not running; the hooks start it on your next prompt, or run `llm-bouncer proxy`")
+    hook, path = git_hook_status(cwd)
+    if hook == "installed":
+        print("✓ git pre-push hook is installed: your own pushes are checked like the agent's")
+    elif hook == "missing":
+        print("  git pre-push hook is not installed: pushes you run yourself are not checked")
+        print("    to add it: llm-bouncer setup --git-hook")
+    elif hook == "other":
+        print(f"  {path} is not llm-bouncer's: pushes you run yourself are not checked")
+        print(f'    to add the check, put this line in it: {HOOK_MARK} "$@" || exit 1')
     n = len(ledger.global_grant_rows())
     print(f"  {messages.count(n, 'global grant')} active" + ("; `llm-bouncer grants` lists them" if n else ""))
     return 0 if ok else 1
@@ -352,9 +445,6 @@ def endorse(args: List[str]) -> int:
     With no PATH, list what the agent wrote after reading untrusted content and is still on disk
     unchanged, so you can check it before you commit or push by hand.
     """
-    import os
-    from pathlib import Path
-
     from . import provenance
 
     if any(a.startswith("-") for a in args):
@@ -381,5 +471,5 @@ def endorse(args: List[str]) -> int:
 
 
 COMMANDS: Dict[str, Callable[[List[str]], int]] = {
-    "endorse": endorse, "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor,
+    "endorse": endorse, "pre-push": pre_push, "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor,
 }

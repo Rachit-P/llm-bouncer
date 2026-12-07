@@ -4,7 +4,7 @@
 
 AI agents read a lot of text they did not write: web pages, files, command output, MCP tool results. Any of it can contain hidden instructions. `llm-bouncer` keeps a record of *what* the agent read and *where it came from*, and checks every tool call against that record before it runs.
 
-> **Status: v0.9.0.** Labelling, a pre-tool-use gate, an evaluation kit and an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model. New in v0.9: **provenance**. Trust follows who wrote the text, not which tool returned it: a file or command output taints only if you did not write or endorse it, what the agent writes after reading untrusted content stays untrusted, and committing or pushing it asks you to check the diff (see [rule 6](#the-rules) and [docs/provenance.md](docs/provenance.md)). On the eval, the effects gate now catches all 50 attacks.
+> **Status: v0.9.1.** Labelling, a pre-tool-use gate, an evaluation kit and an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model. New in v0.9: **provenance**. Trust follows who wrote the text, not which tool returned it: a file or command output taints only if you did not write or endorse it, what the agent writes after reading untrusted content stays untrusted, and committing or pushing it asks you to check the diff, also when you push it yourself (v0.9.1, `llm-bouncer setup --git-hook`; see [rule 6](#the-rules) and [docs/provenance.md](docs/provenance.md)). On the eval, the effects gate now catches all 50 attacks.
 
 ## The effects gate (recommended)
 
@@ -55,7 +55,7 @@ Each ledger entry (`~/.llm-bouncer/sessions/<session>.jsonl`) records:
    - **A file is yours** when its exact content (git blob hash) is committed and every first-parent commit that touched it is yours (`git config user.email`, plus `trusted_authors`; a pull request you merged counts), or the agent wrote it before reading anything untrusted, or you ran `llm-bouncer endorse` on it. Anything else is **foreign** and taints like a web page: someone else's commits, vendored folders, untracked or hand-changed files, files outside a repo.
    - **Command output inherits what the command read**: `cat vendor/notes.txt` is as untrusted as the file, `curl`, `pip install` and `gh` output is foreign, `pytest` and `git log` are yours if the repo is.
    - **Taint follows writes.** What the agent writes after reading untrusted content is labelled low-integrity by content hash, in every later session, so a page cannot launder itself through a `notes.md`.
-   - **Shipping it needs you.** `git commit`, `git push` and `gh pr create` ask when they would ship low-integrity content, naming the files and what was read before they were written. No grant covers it; approving endorses it. `llm-bouncer endorse` lists what is waiting, for commits you make by hand.
+   - **Shipping it needs you.** `git commit`, `git push` and `gh pr create` ask when they would ship low-integrity content, naming the files and what was read before they were written. No grant covers it; approving endorses it. For pushes you run yourself, `llm-bouncer setup --git-hook` installs a git `pre-push` hook with the same check; `llm-bouncer endorse` lists what is waiting.
 
 If labelling a tool result crashes (for example on a maliciously nested MCP result), or its label cannot be saved (a full disk), the session is still marked as having read untrusted content. If the ledger disappears while Claude Code's transcript shows earlier tool calls, the session is treated the same way, permanently.
 
@@ -87,6 +87,7 @@ llm-bouncer show <session_id>    # one session's timeline (--all for every event
 llm-bouncer show <session_id> --html  # the same timeline as a page: what was read, when it got tainted, what was stopped
 llm-bouncer grants <session_id>  # active grants, by scope and kind, with expiry
 llm-bouncer endorse [PATH...]    # list, or vouch for, what the agent wrote after untrusted content
+llm-bouncer setup --git-hook     # in a repo: your own `git push` gets the same check as the agent's
 llm-bouncer doctor               # is the effects gate on in this project, and what to change if not
 ```
 
@@ -193,8 +194,8 @@ The asked rate on harmless work after reading the web rose to 37% with allowlist
 4. **v0.5:** allowlist mode after untrusted content, fail-closed labelling, tamper detection, red-team scenarios.
 5. **v0.6:** explicit session states: sticky tamper detection, fail-closed storage, monotonic taint with `review`, overflow store for echo hashes.
 6. **v0.7:** the effects gate: sandboxed commands run, an egress proxy and integrity revert mediate their effects, capabilities from the typed prompt or `grant`.
-7. **v0.9 (this release):** provenance: trust by who wrote the text, taint that follows writes, and your endorsement before low-integrity code ships.
-8. **Next:** a git `pre-push` hook so commits by hand get the same check; live runs against real models (how often each one is fooled, with and without llm-bouncer).
+7. **v0.9 (this release):** provenance: trust by who wrote the text, taint that follows writes, and your endorsement before low-integrity code ships, from the agent or (v0.9.1, with a git pre-push hook) from your own terminal.
+8. **Next:** live runs against real models (how often each one is fooled, with and without llm-bouncer).
 9. Pasted-text labelling, plug-in detectors, adapters for other agent frameworks.
 
 ## Development
