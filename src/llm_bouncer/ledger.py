@@ -34,10 +34,11 @@ except ImportError:  # Windows: no advisory locks; writes are still single os.wr
     fcntl = None
 
 from .labels import Label
-from .textnorm import key_hash, norm, url_key
+from .textnorm import key_hash, norm, url_keys
 
-STATE_VERSION = 4  # 2: per-source last_turn, stamped taint, review rows; 3: prompt grants kept apart, origin hosts;
-# 4: grants carry their terms (when and at which prompt they were given, when they expire)
+STATE_VERSION = 5  # 2: per-source last_turn, stamped taint, review rows; 3: prompt grants kept apart, origin hosts;
+# 4: grants carry their terms (when and at which prompt they were given, when they expire);
+# 5: URLs are also hashed without their query string and fragment
 MAX_HOSTS = 200  # hosts untrusted content was read from, per source type
 MAX_ORIGINS = 3
 MAX_COMMANDS = 5000  # per source type; the oldest are dropped first
@@ -223,9 +224,11 @@ def _fold(state: dict, row: dict, evicted: Optional[List[str]] = None) -> None:
         src[kind] = _recent(src.get(kind, []), items, cap)
         if kind != "commands":
             # Every URL and email is kept as a short hash, so decoys cannot push the payload out.
-            keyf = url_key if kind == "urls" else norm
+            # A URL is kept with and without its query string and fragment, so a call that reuses
+            # its address with different data ("?d=<token>" in place of "?d=YOUR_TOKEN") still matches.
+            keys = [k for i in items for k in url_keys(i)] if kind == "urls" else [norm(i) for i in items]
             dropped = [] if evicted is not None else None
-            src[kind[:-1] + "_h"] = _recent(src.get(kind[:-1] + "_h", []), [key_hash(keyf(i)) for i in items], MAX_HASHES, dropped)
+            src[kind[:-1] + "_h"] = _recent(src.get(kind[:-1] + "_h", []), [key_hash(k) for k in keys], MAX_HASHES, dropped)
             if dropped:
                 evicted.extend(f"{stype} {kind[0]} {h}" for h in dropped)
 

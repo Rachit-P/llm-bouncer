@@ -33,6 +33,7 @@ from urllib.parse import urlparse
 
 from . import ledger, messages, policy
 from .policy import ALLOW, ASK, DENY, Decision
+from .textnorm import key_hash, url_key
 
 EFFECTS, COMMANDS = "effects", "commands"
 GRANT_KINDS = ("egress", "write", "read", "mcp")
@@ -427,6 +428,42 @@ def _covered(tool: str, tool_input: Dict[str, Any], risks: List[str], grants: Li
     return bool(risks)
 
 
+def fetch_decision(url: str, state: Dict[str, Any], pol: Dict[str, Any], session_id: str) -> Optional[Decision]:
+    """May WebFetch request `url` in this session? None = no objection.
+
+    A fetch is outbound too: whatever the agent puts in the URL reaches that host. So after
+    untrusted content it needs what a sandboxed command's connection needs (see egress_decision),
+    with one addition: following a link exactly as untrusted content wrote it is allowed, because
+    it carries nothing the agent added (a search result, a "next page" link). Changing the path or
+    adding a query string to it counts as a new URL.
+    """
+    _, tainted = policy.session_status(state, pol)
+    action = pol.get("on_fetch_after_taint", ASK)
+    if not tainted or action == ALLOW:
+        return None
+    host = _host(urlparse(url).hostname or "")
+    if not host:
+        return Decision(action, messages.fetch_reason(url, tainted, False), ["fetch_egress"])
+    eg = pol.get("egress") or {}
+    if any(fnmatch.fnmatchcase(host, _host(p)) for p in eg.get("always_deny") or []):
+        return Decision(DENY, f"llm-bouncer: {host} is in egress.always_deny in your policy. [risk: fetch_egress]",
+                        ["fetch_egress"])
+    if any(fnmatch.fnmatchcase(host, _host(p)) for p in eg.get("always_allow") or []):
+        return None
+    mine, prompt = active_grants(state, pol)
+    if host_granted(host, mine + ledger.global_grants()):
+        return None
+    untrusted_from = {h for v in tainted for h in v.get("hosts", [])}
+    if host_granted(host, prompt) and host not in untrusted_from:
+        return None
+    seen = set().union(*(t.get("url_h", []) for t in tainted))
+    if key_hash(url_key(url.split("#", 1)[0])) in seen:
+        return None  # a link exactly as the page wrote it
+    reason = messages.with_grant_hint(messages.fetch_reason(host, tainted, host in untrusted_from),
+                                      f"{shlex.quote(host)} --session {session_id}")
+    return Decision(action, reason, ["fetch_egress"])
+
+
 def decide(event: dict, state: Dict[str, Any], pol: Dict[str, Any]) -> Decision:
     """Pre-tool-use decision under the effects model."""
     tool = str(event.get("tool_name", ""))
@@ -439,6 +476,10 @@ def decide(event: dict, state: Dict[str, Any], pol: Dict[str, Any]) -> Decision:
         return Decision(ALLOW, risk=["sandboxed"])
     d = policy.decide_from_state(tool, ti, state, pol)
     tid = ti if isinstance(ti, dict) else {}
+    if tool == "WebFetch" and d.action == ALLOW:
+        fd = fetch_decision(str(tid.get("url", "")), state, pol, str(event.get("session_id", "SESSION_ID")))
+        if fd:
+            return fd
     if d.action == ASK and "bouncer_tamper" not in d.risk:
         if _covered(tool, tid, d.risk, session_grants(state, pol)):
             return Decision(ALLOW, risk=d.risk + ["granted"])

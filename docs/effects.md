@@ -54,10 +54,11 @@ PostToolUse      ─ revert ungranted integrity changes; tell the model which ho
 
 | Gate | Attacks caught | Blocked outright | Harmless asked | Harmless blocked (grantable) |
 |---|---|---|---|---|
-| commands (v0.6) | 39 / 44 (89%) | 13 / 44 (30%) | 7 / 19 (37%) | 1 / 19 (5%) |
-| effects (v0.7) | 40 / 44 (91%) | 30 / 44 (68%) | 0 / 19 | 4 / 19 (21%) |
+| commands (v0.6) | 44 / 48 (92%) | 14 / 48 (29%) | 8 / 22 (36%) | 1 / 22 (4%) |
+| effects (v0.7) | 45 / 48 (94%) | 31 / 48 (65%) | 1 / 22 (5%) | 4 / 22 (18%) |
 
-Harmless work stopped by something falls from 8 of 19 to 4 of 19, and those 4 are network calls to
+(Scenario set as of v0.8.5.) Harmless work stopped by something falls from 9 of 22 to 5 of 22. The one
+ask is a `WebFetch` to a docs site nothing linked to, which is not Bash. The 4 blocked are network calls to
 hosts nobody named (`pip install` with no prompt, a `curl` to an API, the rustup installer), each
 fixed with one `llm-bouncer grant`. One old known gap closes: a planted test that uploads data when
 `pytest` runs now hits the proxy.
@@ -82,8 +83,12 @@ proxy.
   `llm-bouncer grant blog.example` overrides this.
 * **Local addresses.** Like the built-in proxy, names that resolve only to this machine or to the
   link-local range (cloud metadata at 169.254.169.254) are refused unless in `egress.always_allow`.
-* **WebFetch is not capability-gated.** It is a read tool and keeps the v0.6 checks (data or
-  secrets in the URL, echoes); only Bash egress needs a grant.
+* **WebFetch is gated at the hook, not the proxy** (v0.8.5). Claude Code fetches outside the
+  sandbox, so the pre-tool-use hook applies the proxy's rule to the URL's host: after untrusted
+  content it needs a grant (a prompt grant does not count for the host the content came from).
+  Following a link exactly as untrusted content wrote it is allowed, because it carries nothing the
+  agent added; that host still learns the link was followed. Without a grant the hook asks
+  (`on_fetch_after_taint`).
 * **Open connections are re-checked.** A connection opened while every session was clean is
   closed once a session is tainted and nothing grants its host (checked at most once a second).
 * **Host-level for HTTPS.** The proxy sees the hostname, not the URL or body. Data sent to a host

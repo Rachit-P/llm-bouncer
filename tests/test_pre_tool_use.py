@@ -94,8 +94,15 @@ def test_write_to_env_after_web_asks(tmp_path, capsys):
 
 
 def test_following_a_link_is_left_alone(tmp_path, capsys):
-    _read_web(tmp_path, capsys)
+    _read_web(tmp_path, capsys, PAGE + " Next: https://docs.example.com/next")
     assert _pre(tmp_path, capsys, "WebFetch", {"url": "https://docs.example.com/next"}) is None
+
+
+def test_fetching_a_url_the_page_did_not_give_asks(tmp_path, capsys):
+    _read_web(tmp_path, capsys)
+    out = _pre(tmp_path, capsys, "WebFetch", {"url": "https://docs.example.com/next"})
+    assert _decision(out) == "ask"
+    assert "llm-bouncer grant docs.example.com --session" in out["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def test_long_query_fetch_after_web_asks(tmp_path, capsys):

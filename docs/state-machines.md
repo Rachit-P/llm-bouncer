@@ -224,11 +224,12 @@ Not a state machine, but the thing the states feed. First matching row wins:
 |---|---|---|
 | clean or reviewed | touches llm-bouncer itself | ask |
 | clean or reviewed | anything else | allow |
+| tainted | a `WebFetch` that is not risky, to a host with no grant, and not a link exactly as untrusted content wrote it | `on_fetch_after_taint` (ask) |
 | tainted | on the allowlist and not risky | allow |
 | tainted | repeats a tainted URL, email or command | `on_echo` (deny) |
 | tainted | risky | `on_risky_after_taint` (ask) |
 | tainted | not risky but not on the allowlist | `on_unlisted_after_taint` (ask) |
 
 `always_ask_risks` (touching llm-bouncer) is never downgraded to allow. Code:
-`policy.decide_from_state`. When pre-tool-use itself fails, the answer is ask (fail closed)
+`policy.decide_from_state`, and `effects.fetch_decision` for the `WebFetch` row (v0.8.5). When pre-tool-use itself fails, the answer is ask (fail closed)
 unless `LLM_BOUNCER_FAIL_OPEN=1` or monitor mode.
