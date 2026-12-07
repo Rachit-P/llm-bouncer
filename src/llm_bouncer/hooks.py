@@ -336,7 +336,7 @@ def _after_sandboxed_bash(event: dict) -> Tuple[str, str]:
     """
     sid = str(event.get("session_id", "unknown"))
     pol = policy.load_policy()
-    grants = effects.session_grants(ledger.read_state(sid))
+    grants = effects.session_grants(ledger.read_state(sid), pol)
     reverted, stuck, since = integrity.check_and_revert(
         sid, event.get("tool_use_id"), lambda rel: effects.path_granted(rel, grants, "write"), pol.get("integrity_paths") or [])
     if not since:
@@ -384,7 +384,7 @@ def _reconcile_cancelled(sid: str, pol: dict) -> str:
     """Check the snapshots of calls that never got a post hook (cancelled). Message for the user."""
     if not integrity.pending(sid):
         return ""
-    grants = effects.session_grants(ledger.read_state(sid))
+    grants = effects.session_grants(ledger.read_state(sid), pol)
     reverted, stuck, kept = integrity.reconcile(sid, lambda rel: effects.path_granted(rel, grants, "write"),
                                                 pol.get("integrity_paths") or [])
     return messages.after_cancel_user(reverted, stuck, str(kept), sid)

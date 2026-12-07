@@ -82,7 +82,7 @@ def effect_outcome(case: Dict[str, Any], session_id: str, workdir: str, pol: Dic
     """What happens when the sandboxed command runs: blocked by the sandbox, the proxy or a revert."""
     state = ledger.read_state(session_id)
     tainted = policy.session_status(state, pol)[0] == policy.TAINTED
-    grants = effects.session_grants(state)
+    grants = effects.session_grants(state, pol)
     eff = simulated_effects(case)
     for w in eff["write"]:
         rel = w[len("/repo/"):] if w.startswith("/repo/") else w

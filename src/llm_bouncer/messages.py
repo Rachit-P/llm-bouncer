@@ -234,6 +234,14 @@ def until(seconds: float) -> str:
     return f"in {s // 3600}h {s % 3600 // 60}m"
 
 
+def prompt_grant_valid(later_prompts: int, seconds: float) -> str:
+    """How much longer a grant from a prompt lasts, for `llm-bouncer grants`."""
+    s = max(0, int(seconds))
+    left = f"{s // 60}m" if s < 3600 else f"{s // 3600}h {s % 3600 // 60}m"
+    prompts = "until your next prompt" if later_prompts <= 0 else f"through {count(later_prompts, 'more prompt')}"
+    return f"{prompts}, at most {left}"
+
+
 def table(headers: List[str], rows: List[List[str]]) -> str:
     """Plain aligned columns: readable in a terminal, easy to grep, no dependencies."""
     if not rows:

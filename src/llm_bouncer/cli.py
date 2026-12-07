@@ -83,9 +83,9 @@ def grant(args: List[str]) -> int:
             print(f"llm-bouncer grant: not a host, URL, write:, read: or mcp: target: {a!r}", file=sys.stderr)
             return 2
         targets.append(t)
-    if session:
-        if not ledger.known(session):  # a typo would grant to a session that never runs
-            return _no_session(session)
+    if session and not ledger.known(session):  # a typo would grant to a session that never runs
+        return _no_session(session)
+    if session and hours_s is None:
         ledger.record_grants(session, targets, "cli")
         print(f"Granted until session {session} ends: {', '.join(targets)}")
         return 0
@@ -93,10 +93,15 @@ def grant(args: List[str]) -> int:
         hours = float(hours_s) if hours_s is not None else float((policy.load_policy().get("egress") or {}).get("grant_hours", 8))
     except ValueError:
         return _usage(usage)
-    if hours <= 0:
+    if not 0 < hours < float("inf"):
         return _usage(usage)
+    expires = time.time() + hours * 3600
+    until = time.strftime("%H:%M", time.localtime(expires))
+    if session:
+        ledger.record_grants(session, targets, "cli", expires=expires)
+        print(f"Granted to session {session} for {hours:g} hours (until {until}): {', '.join(targets)}")
+        return 0
     ledger.add_global_grants(targets, hours)
-    until = time.strftime("%H:%M", time.localtime(time.time() + hours * 3600))
     print(f"Granted to all sessions for {hours:g} hours (until {until}): {', '.join(targets)}")
     return 0
 
@@ -118,11 +123,20 @@ def grants(args: List[str]) -> int:
         rows.append(["global", kind, f"expires {messages.until(g['expires'] - now)}", value])
     if args:
         state = ledger.read_state(args[0])
-        for kind, values in _by_kind(state.get("grants") or []).items():
-            rows.append(["session", kind, "until the session ends", ", ".join(values)])
-        for kind, values in _by_kind(state.get("prompt_grants") or []).items():
-            note = "from your prompt; not for a host the session read from" if kind == "egress" else "from your prompt"
-            rows.append(["prompt", kind, note, ", ".join(values)])
+        pol = policy.load_policy()
+        mine, prompt = effects.active_grants(state, pol, now)
+        valid: Dict[Tuple[str, str], List[str]] = {}
+        for g in mine:
+            exp = effects.grant_terms(state.get("grants"))[g].get("expires")
+            kind, _, value = g.partition(":")
+            valid.setdefault((kind, "until the session ends" if exp is None else f"expires {messages.until(exp - now)}"), []).append(value)
+        rows += [["session", kind, note, ", ".join(values)] for (kind, note), values in valid.items()]
+        valid = {}
+        for g in prompt:
+            kind, _, value = g.partition(":")
+            note = messages.prompt_grant_valid(*effects.prompt_grant_left(effects.grant_terms(state.get("prompt_grants"))[g], state, pol, now))
+            valid.setdefault((kind, note + ("; not for a host the session read from" if kind == "egress" else "")), []).append(value)
+        rows += [["prompt", kind, note, ", ".join(values)] for (kind, note), values in valid.items()]
     if not rows:
         print("No active grants." + ("" if args else " Pass a session id to include its grants."))
         return 0

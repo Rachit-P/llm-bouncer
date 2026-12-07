@@ -28,10 +28,12 @@ Google DeepMind's CaMeL). A capability is granted by:
 * **your typed prompt**: a URL or domain you type grants egress to that host; a file you name
   grants writing it; words matching an `intents` entry in the policy grant its list ("install"
   grants the package registries and lock files, "push" grants your git remotes and GitHub, "CI
-  workflow" grants `.github/workflows/*`). A prompt with hidden characters grants nothing.
+  workflow" grants `.github/workflows/*`). A prompt with hidden characters grants nothing. A prompt's
+  grants last for that prompt and the next two, and at most 4 hours (`prompt_grants` in the
+  policy); typing it again renews them.
 * **`llm-bouncer grant`**: `llm-bouncer grant pypi.org`, `grant write:Makefile`,
-  `grant mcp:mcp__slack__post_*`, globally for 8 hours or `--session ID`. The agent asking to run
-  `grant` always needs your approval.
+  `grant mcp:mcp__slack__post_*`, globally for 8 hours, or for one session with `--session ID`
+  (until it ends, or `--hours N`). The agent asking to run `grant` always needs your approval.
 
 ## How a call flows
 
