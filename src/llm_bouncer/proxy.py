@@ -35,12 +35,13 @@ def identity() -> Dict[str, object]:
             "policy": str(policy._policy_path() or "built-in"), "pid": os.getpid()}
 
 
-def _log(host: str, port: int, decision: policy.Decision, kind: str) -> None:
+def _log(host: str, port: int, decision: policy.Decision, kind: str, mode: str = "enforce") -> None:
+    row = {"ts": time.time(), "host": host, "port": port, "via": kind, "action": decision.action, "reason": decision.reason}
+    if mode == "monitor":
+        row["mode"] = mode  # logged as what would have happened; the connection went ahead
     try:
         ledger._ensure_dir()
-        ledger._append_line(ledger.ledger_dir() / "egress.log", {
-            "ts": time.time(), "host": host, "port": port, "via": kind, "action": decision.action, "reason": decision.reason,
-        })
+        ledger._append_line(ledger.ledger_dir() / "egress.log", row)
     except OSError:
         pass
 
@@ -91,12 +92,19 @@ def _recent_states(minutes: float) -> Dict[str, dict]:
 
 
 def decide(host: str, port: int, url: Optional[str], kind: str) -> policy.Decision:
+    pol: Optional[dict] = None
     try:
         pol = _policy()
         minutes = float((pol.get("egress") or {}).get("session_window_minutes", 240))
         d = effects.egress_decision(host, url, _recent_states(minutes), pol)
     except Exception as exc:  # fail closed: a broken policy or ledger blocks egress
         d = policy.Decision(policy.DENY, f"llm-bouncer: could not check this connection ({exc}).", ["egress", "error"])
+    # Monitor mode (re-read with the policy): log what would be blocked and let it through. A host
+    # you listed in always_deny stays blocked; a policy that cannot be loaded means enforce.
+    mode = policy.mode(pol) if pol is not None else policy.mode({})
+    if mode == "monitor" and d.action != policy.ALLOW and "always_deny" not in d.risk:
+        _log(host, port, d, kind, mode)
+        return policy.Decision(policy.ALLOW, risk=["egress", "monitor"])
     if d.action != policy.ALLOW or d.risk:
         _log(host, port, d, kind)
     return d

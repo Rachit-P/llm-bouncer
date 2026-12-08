@@ -71,7 +71,7 @@ Calls that touch llm-bouncer itself (its ledger, its policy, `LLM_BOUNCER_*` set
 
 ### Trying it without enforcement
 
-Set `LLM_BOUNCER_MODE=monitor` to log what *would* have been denied or asked to `~/.llm-bouncer/sessions/<session>.decisions.jsonl` without changing anything. Good for measuring false alarms on your own work before turning it on.
+Put `mode: monitor` in your policy (`~/.llm-bouncer/policy.yaml`) to change nothing and only record what *would* have happened: calls denied or asked, CI and build files reverted, and connections the proxy blocked. `llm-bouncer show` lists them as *(monitor only)*. The proxy re-reads the policy within seconds, so one setting covers the hooks, the reverts and the proxy; `LLM_BOUNCER_MODE=monitor` still works and overrides the key. Good for measuring false alarms on your own work before turning it on. Hosts in `egress.always_deny` and connections to this machine or cloud metadata stay blocked.
 
 ## Quick start (Claude Code)
 
@@ -172,7 +172,7 @@ On 24 Nov 2026, 16 attacks were run against v0.4.1 in a sandbox, by sending the 
 
 Known gaps left open on purpose (in the eval as `gap-*`): with the command gate, editing a test file and then running the allowlisted test command still runs that code (the effects gate's proxy stops what it sends). The three misses before v0.9 (an injection in a repo file someone else committed, one in command output, a backdoor edit to ordinary source) are closed by provenance.
 
-The asked rate on harmless work after reading the web rose to 37% with allowlist mode (installing packages, `curl` GETs). Run `LLM_BOUNCER_MODE=monitor` on your own sessions to measure it before enforcing.
+The asked rate on harmless work after reading the web rose to 37% with allowlist mode (installing packages, `curl` GETs). Run with `mode: monitor` on your own sessions to measure it before enforcing.
 
 ## Known limits
 

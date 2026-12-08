@@ -19,7 +19,8 @@ Claude Code runs a hook as a command, passes JSON on stdin, and reads JSON from 
     llm-bouncer pre-push REMOTE URL   # the git pre-push hook itself (git runs it)
     llm-bouncer eval [PATH] [--policy FILE] [--json] [--check]  # score the gate on attack/harmless scenarios
 
-Set LLM_BOUNCER_MODE=monitor to log pre-tool-use decisions without enforcing them.
+Set `mode: monitor` in your policy (or LLM_BOUNCER_MODE=monitor) to record what would have been
+denied, asked, reverted or blocked without enforcing any of it.
 
 If pre-tool-use itself fails (bad policy file, unreadable ledger), it answers "ask" rather than
 staying silent, because silence lets the call through. Set LLM_BOUNCER_FAIL_OPEN=1 to stay silent.
@@ -449,16 +450,49 @@ def _after_sandboxed_bash(event: dict) -> Tuple[str, str]:
     """
     sid = str(event.get("session_id", "unknown"))
     pol = policy.load_policy()
-    grants = effects.session_grants(ledger.read_state(sid), pol)
+    allowed, would = _write_check(sid, pol)
     reverted, stuck, since = integrity.check_and_revert(
-        sid, event.get("tool_use_id"), lambda rel: effects.path_granted(rel, grants, "write"), pol.get("integrity_paths") or [])
+        sid, event.get("tool_use_id"), allowed, pol.get("integrity_paths") or [])
     if not since:
         return "", ""
+    if would is not None:  # monitor mode: nothing was reverted or blocked; record what would have been
+        _log_monitored(sid, would, _blocked_hosts(since, monitored=True))
+        return messages.after_bash_note([], stuck, []), messages.after_bash_user([], stuck, [], sid)
     blocked = _blocked_hosts(since)
     return messages.after_bash_note(reverted, stuck, blocked), messages.after_bash_user(reverted, stuck, blocked, sid)
 
 
-def _blocked_hosts(since: float) -> List[str]:
+def _write_check(sid: str, pol: dict) -> Tuple[Callable[[str], bool], Optional[List[str]]]:
+    """What an integrity check may keep. In monitor mode every change is kept and the ones a revert
+    would have restored are collected in the returned list (None when enforcing)."""
+    grants = effects.session_grants(ledger.read_state(sid), pol)
+    if policy.mode(pol) != "monitor":
+        return (lambda rel: effects.path_granted(rel, grants, "write")), None
+    would: List[str] = []
+
+    def keep(rel: str) -> bool:
+        if not effects.path_granted(rel, grants, "write"):
+            would.append(rel)
+        return True
+
+    return keep, would
+
+
+def _log_monitored(sid: str, files: List[str], hosts: List[str]) -> None:
+    """Monitor mode: a would-be revert or block goes to the decision log, where `show` lists it."""
+    now = time.time()
+    rows = [("revert", f"Bash ({rel})", ["integrity"], f"would have reverted {rel}") for rel in files]
+    rows += [(policy.DENY, f"Bash ({host})", ["egress"], f"would have blocked a connection to {host}") for host in hosts]
+    for action, tool, risk, reason in rows:
+        try:
+            ledger.append_decision(sid, {"ts": now, "mode": "monitor", "tool_name": tool, "action": action,
+                                         "risk": risk, "echoes": [], "reason": f"llm-bouncer (monitor): {reason}."})
+        except OSError:
+            pass
+
+
+def _blocked_hosts(since: float, monitored: bool = False) -> List[str]:
+    """Hosts the proxy refused since `since` (or, with `monitored`, would have refused)."""
     path = ledger.ledger_dir() / "egress.log"
     try:
         with path.open("rb") as fh:
@@ -472,7 +506,8 @@ def _blocked_hosts(since: float) -> List[str]:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("action") == "deny" and float(row.get("ts", 0)) >= since and row.get("host") not in hosts:
+        if (isinstance(row, dict) and row.get("action") == "deny" and float(row.get("ts", 0)) >= since
+                and (row.get("mode") == "monitor") == monitored and row.get("host") not in hosts):
             hosts.append(str(row.get("host")))
     return hosts
 
@@ -497,9 +532,10 @@ def _reconcile_cancelled(sid: str, pol: dict) -> str:
     """Check the snapshots of calls that never got a post hook (cancelled). Message for the user."""
     if not integrity.pending(sid):
         return ""
-    grants = effects.session_grants(ledger.read_state(sid), pol)
-    reverted, stuck, kept = integrity.reconcile(sid, lambda rel: effects.path_granted(rel, grants, "write"),
-                                                pol.get("integrity_paths") or [])
+    allowed, would = _write_check(sid, pol)
+    reverted, stuck, kept = integrity.reconcile(sid, allowed, pol.get("integrity_paths") or [])
+    if would is not None:
+        _log_monitored(sid, would, [])
     return messages.after_cancel_user(reverted, stuck, str(kept), sid)
 
 
@@ -532,7 +568,7 @@ def _cmd_pre_tool_use(args: List[str]) -> int:
     event = _read_event()
     state = session_state(event)
     decision = decide_tool_call(event, state)
-    mode = os.environ.get("LLM_BOUNCER_MODE", "enforce")
+    mode = policy.mode()
     before_call(event, decision, mode)
     if decision.risk == ["sandboxed"]:
         pol = policy.load_policy()
@@ -592,7 +628,7 @@ def main(argv: Optional[list] = None) -> int:
         # through either: ask the developer instead (unless they opted out).
         if (
             cmd == "pre-tool-use"
-            and os.environ.get("LLM_BOUNCER_MODE", "enforce") != "monitor"
+            and policy.mode() != "monitor"
             and os.environ.get("LLM_BOUNCER_FAIL_OPEN") != "1"
         ):
             _emit_decision(policy.Decision(policy.ASK, messages.gate_error(exc)))
