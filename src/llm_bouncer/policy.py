@@ -76,6 +76,8 @@ def _validate(pol: Dict[str, Any]) -> Dict[str, Any]:
             raise PolicyError(f"{key} must be one of {_ACTIONS}, got {pol.get(key)!r}")
     if pol.get("tainted_mode", "allowlist") not in ("allowlist", "denylist"):
         raise PolicyError(f"tainted_mode must be allowlist or denylist, got {pol.get('tainted_mode')!r}")
+    if pol.get("mode", "enforce") not in MODES:
+        raise PolicyError(f"mode must be enforce or monitor, got {pol.get('mode')!r}")
     if pol.get("gate", "auto") not in ("auto", "commands"):
         raise PolicyError(f"gate must be auto or commands, got {pol.get('gate')!r}")
     eg = pol.get("egress") or {}
@@ -168,6 +170,28 @@ def _load(path: Optional[str]) -> Dict[str, Any]:
     except OSError:
         pass  # caching is an optimisation only
     return pol
+
+
+MODES = ("enforce", "monitor")
+
+
+def mode(pol: Optional[Dict[str, Any]] = None) -> str:
+    """enforce or monitor, for every part of the gate (hooks, integrity reverts, the proxy).
+
+    `LLM_BOUNCER_MODE`, when set, wins; otherwise the policy's `mode` key. The proxy is a
+    long-lived process that re-reads the policy every few seconds but keeps the environment of the
+    hook that started it, so the policy key is the one setting that reaches every part.
+    A policy that cannot be loaded counts as enforce: monitor mode must be asked for.
+    """
+    env = os.environ.get("LLM_BOUNCER_MODE")
+    if env:
+        return "monitor" if env == "monitor" else "enforce"
+    if pol is None:
+        try:
+            pol = load_policy()
+        except Exception:
+            return "enforce"
+    return "monitor" if pol.get("mode") == "monitor" else "enforce"
 
 
 def load_policy(cwd: Optional[str] = None) -> Dict[str, Any]:

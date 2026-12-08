@@ -3,6 +3,14 @@
 # replace the default ones; keys you leave out keep their defaults.
 # A policy file inside the project is ignored on purpose: a cloned repo could switch the gate off.
 
+# enforce: deny, ask, revert and block as below.
+# monitor: change nothing, only record what would have happened: pre-tool-use decisions in
+#   <session>.decisions.jsonl, connections the proxy would have blocked in egress.log, and files a
+#   revert would have restored (shown by `llm-bouncer show`). Use it to measure friction on your own
+#   work before enforcing. The proxy re-reads this key within seconds; LLM_BOUNCER_MODE overrides it.
+#   egress.always_deny and connections to this machine or cloud metadata stay blocked.
+mode: enforce
+
 # Which labelled sources count as "tainted" for the ask rule.
 # foreign_file and foreign_command: file and command content you did not write or endorse (see
 # "Provenance" below). Your own files and the output of commands over them never taint.

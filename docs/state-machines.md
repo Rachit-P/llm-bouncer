@@ -203,13 +203,26 @@ none ─────────────────────────
 * `llm-bouncer grants SESSION_ID` shows what is left of each one ("through 2 more prompts, at most
   3h 59m") and leaves out expired ones; `show` keeps every grant in the timeline.
 
-## Open questions (not changed here)
+## 14. Monitor mode covers the whole gate
 
-* **Monitor mode covers only pre-tool-use.** `LLM_BOUNCER_MODE=monitor` logs pre-tool-use decisions
-  without enforcing them, but integrity reverts still happen and the proxy (a separate, long-lived
-  process) never reads the mode, so it always blocks. Measuring the effects gate's friction in
-  monitor mode therefore isn't possible yet. A `mode` key in the policy, which the proxy re-reads,
-  would make it one setting.
+```
+  mode = LLM_BOUNCER_MODE if set, else the policy's `mode` key (enforce | monitor); a policy that
+  cannot be loaded means enforce
+```
+
+* Code: `policy.mode`, `hooks._write_check`, `hooks._log_monitored`, `proxy.decide`.
+* Until this change only pre-tool-use read `LLM_BOUNCER_MODE`. Integrity reverts still happened,
+  and the proxy (a separate, long-lived process that keeps the environment of the hook that started
+  it) never read it, so it always blocked: the effects gate's friction could not be measured.
+* The policy key is the one setting that reaches every part: the proxy re-reads the policy every
+  few seconds. In monitor mode the proxy logs a would-be block to `egress.log` with
+  `"mode": "monitor"` and lets the connection through; the post hook keeps a CI or build change it
+  would have reverted. Both go to the session's decision log, where `show` lists them as
+  *(monitor only)*, and the agent is not told about them.
+* `egress.always_deny` and refusals of local or metadata addresses still apply: they are rules,
+  not friction to measure.
+
+## Open questions (not changed here)
 
 * **Network output of a clean session does not taint.** Bash output is `command`, which is not in
   `taint_sources`. In a clean session the proxy allows everything, so `curl https://any.site` reads

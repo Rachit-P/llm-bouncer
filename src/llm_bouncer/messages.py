@@ -41,6 +41,7 @@ RISKS: Dict[str, str] = {
     "egress": "connects to the network",
     "fetch_egress": "fetches a page from a host nobody granted (whatever is in a URL reaches that host)",
     "markdown_exfil": "writes a Markdown or HTML image or link whose URL carries data (an image loads by itself when shown)",
+    "integrity": "changes a file that decides what runs later (CI, installs, tests)",
     "local_address": "connects to this machine or a cloud metadata address",
     "unendorsed_change": "commits or pushes changes the agent made after reading untrusted content",
 }

@@ -378,7 +378,7 @@ def egress_decision(host: str, url: Optional[str], states: Dict[str, dict], pol:
     eg = pol.get("egress") or {}
     host = _host(host)
     if any(fnmatch.fnmatchcase(host, _host(p)) for p in eg.get("always_deny") or []):
-        return Decision(DENY, f"llm-bouncer: {host} is in egress.always_deny in your policy. [risk: egress]", ["egress"])
+        return Decision(DENY, f"llm-bouncer: {host} is in egress.always_deny in your policy. [risk: egress]", ["egress", "always_deny"])
     if any(fnmatch.fnmatchcase(host, _host(p)) for p in eg.get("always_allow") or []):
         return Decision(ALLOW)
     tainted: List[dict] = []
