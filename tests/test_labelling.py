@@ -59,7 +59,8 @@ def test_user_prompt_is_trusted_and_quiet(tmp_path, monkeypatch):
 
 def test_cli_round_trip(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LLM_BOUNCER_DIR", str(tmp_path))
-    import io, sys
+    import io
+    import sys
 
     payload = {"session_id": "s3", "tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": "a.txt"}
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))

@@ -285,5 +285,5 @@ def table(headers: List[str], rows: List[List[str]]) -> str:
     if not rows:
         return ""
     widths = [max(len(str(r[i])) for r in [headers] + rows) for i in range(len(headers))]
-    fmt = lambda r: "  ".join(str(c).ljust(w) for c, w in zip(r, widths)).rstrip()  # noqa: E731
+    fmt = lambda r: "  ".join(str(c).ljust(w) for c, w in zip(r, widths, strict=False)).rstrip()  # noqa: E731
     return "\n".join([fmt(headers)] + [fmt(r) for r in rows])
