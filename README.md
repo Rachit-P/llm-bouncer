@@ -76,7 +76,8 @@ Set `LLM_BOUNCER_MODE=monitor` to log what *would* have been denied or asked to 
 ## Quick start (Claude Code)
 
 ```bash
-pip install -e .          # from a clone of this repo
+pip install llm-bouncer   # or, from a clone of this repo: pip install -e .
+llm-bouncer --version
 ```
 
 Copy [`examples/settings.example.json`](examples/settings.example.json) into your project's `.claude/settings.json` (or `~/.claude/settings.json`), then use Claude Code as normal. Inspect what was recorded:
@@ -204,6 +205,16 @@ The asked rate on harmless work after reading the web rose to 37% with allowlist
 pip install -e ".[dev]"
 pytest
 ```
+
+### Releasing
+
+Bump `version` in `pyproject.toml` and `__version__` in `src/llm_bouncer/__init__.py` (a test checks they agree), merge, then push a tag with the same version:
+
+```bash
+git tag v0.9.1 && git push origin v0.9.1
+```
+
+[`release.yml`](.github/workflows/release.yml) checks the tag matches the version, runs the tests and the eval, builds the wheel, checks it installs, publishes it to PyPI (trusted publishing, no stored token) and creates the GitHub release with generated notes.
 
 ## License
 

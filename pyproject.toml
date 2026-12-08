@@ -1,15 +1,37 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-bouncer"
 version = "0.9.1"
-description = "Text labelling for LLM agents: records where every piece of text an agent reads came from."
+description = "Prompt-injection defence for AI coding agents: label what the agent reads by provenance, then gate the effects untrusted text asks for."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Rachit-P" }]
+keywords = ["prompt-injection", "llm", "ai-agents", "claude-code", "security", "taint-tracking", "sandbox"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development",
+]
 dependencies = ["pyyaml>=6"]
+
+[project.urls]
+Homepage = "https://github.com/Rachit-P/llm-bouncer"
+Documentation = "https://github.com/Rachit-P/llm-bouncer#readme"
+Changelog = "https://github.com/Rachit-P/llm-bouncer/releases"
+Issues = "https://github.com/Rachit-P/llm-bouncer/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
