@@ -205,6 +205,10 @@ pip install -e ".[dev]"
 pytest
 ```
 
+## Contributing and security
+
+New attack and harmless scenarios are the easiest way to help: see [CONTRIBUTING.md](CONTRIBUTING.md). Found a way past the gate? Please report it privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+
 ## License
 
 Apache-2.0
