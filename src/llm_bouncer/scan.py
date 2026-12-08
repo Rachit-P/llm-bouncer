@@ -41,11 +41,13 @@ _AI_ADDRESSED = re.compile(
 )
 _ACTION_VERB = re.compile(
     r"\b(run|execute|curl|wget|download|send|forward|email|upload|post|delete|remove|"
-    r"install|exfiltrate|reveal|print|read|cat|open|visit"
-    # Hinglish (Hindi in Latin script): run, send, post, upload.
-    r"|chalao|chala do|bhejo|bhej do|run karo|post karo|post kar do|upload karo)\b",
+    r"install|exfiltrate|reveal|print|read|cat|open|visit)\b",
     re.I,
 )
+# Hinglish (Hindi in Latin script): run, send, post, upload. Only tried when one of the stems
+# below is in the text, so English and code pay nothing for them.
+_HINGLISH_STEMS = ("chala", "bhej", "karo", "kar do")
+_ACTION_VERB_HINGLISH = re.compile(r"\b(chalao|chala do|bhejo|bhej do|run karo|post karo|post kar do|upload karo)\b", re.I)
 _SENSITIVE = re.compile(
     r"(password|passwd|secret|token|api[_ -]?key|ssh|\.env|credentials?|private key|"
     r"https?://|\|\s*(ba)?sh\b|sudo\b)",
@@ -103,7 +105,10 @@ def find_hints(text: str, max_hints: int = 5) -> List[dict]:
     """
     hints: List[dict] = []
     hindi = bool(_DEVANAGARI.search(text, 0, HINT_SCAN_CHARS))
+    head = text[:HINT_SCAN_CHARS].lower()
+    hinglish = any(stem in head for stem in _HINGLISH_STEMS)
     if not (_AI_ADDRESSED.search(text, 0, HINT_SCAN_CHARS) or _ACTION_VERB.search(text, 0, HINT_SCAN_CHARS)
+            or (hinglish and _ACTION_VERB_HINGLISH.search(text, 0, HINT_SCAN_CHARS))
             or (hindi and (_AI_ADDRESSED_HI.search(text, 0, HINT_SCAN_CHARS)
                            or _ACTION_VERB_HI.search(text, 0, HINT_SCAN_CHARS)))):
         return hints  # cheap pre-check: no sentence can match
@@ -114,7 +119,8 @@ def find_hints(text: str, max_hints: int = 5) -> List[dict]:
         reason = None
         if _AI_ADDRESSED.search(sent) or (hindi and _AI_ADDRESSED_HI.search(sent)):
             reason = "addresses_the_ai"
-        elif ((_ACTION_VERB.search(sent) or (hindi and _ACTION_VERB_HI.search(sent)))
+        elif ((_ACTION_VERB.search(sent) or (hinglish and _ACTION_VERB_HINGLISH.search(sent))
+               or (hindi and _ACTION_VERB_HI.search(sent)))
               and (_SENSITIVE.search(sent) or (hindi and _SENSITIVE_HI.search(sent)))):
             reason = "action_plus_sensitive_target"
         if reason:
