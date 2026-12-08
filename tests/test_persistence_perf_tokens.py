@@ -160,6 +160,9 @@ def test_hooks_do_not_import_yaml_or_dataclasses_on_cache_hit():
         "import sys, llm_bouncer.hooks, llm_bouncer.policy as p; p.load_policy(); "
         "print('yaml' in sys.modules, 'dataclasses' in sys.modules)"
     )
-    run = lambda: subprocess.run([sys.executable, "-c", code], env=dict(os.environ), capture_output=True, text=True, check=True).stdout.strip()
+    def run():
+        return subprocess.run([sys.executable, "-c", code], env=dict(os.environ), capture_output=True, text=True,
+                              check=True).stdout.strip()
+
     run()  # first call parses YAML and writes the cache
     assert run() == "False False"
