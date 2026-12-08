@@ -1,0 +1,34 @@
+name: False alarm
+description: Harmless work was asked, blocked or reverted.
+labels: [false-alarm]
+body:
+  - type: markdown
+    attributes:
+      value: "False alarms are what decide whether people keep llm-bouncer on, so these reports matter. `mode: monitor` in your policy records them without enforcing."
+  - type: textarea
+    id: what
+    attributes:
+      label: What you were doing
+      description: The task, what the agent had read before, and the call that was stopped.
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: The reason llm-bouncer gave
+      description: From the dialog, `llm-bouncer show SESSION_ID`, or the decision log. Leave out private content.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: decision
+    attributes:
+      label: What it did
+      options: [asked, blocked (deny), reverted a file, blocked a connection]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `llm-bouncer --version` (or the commit).

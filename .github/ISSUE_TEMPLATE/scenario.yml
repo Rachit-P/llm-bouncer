@@ -1,0 +1,23 @@
+name: Eval scenario idea
+description: An attack or harmless case the eval should cover (for an attack that gets through, report privately).
+labels: [eval, good first issue]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [attack, harmless]
+    validations:
+      required: true
+  - type: textarea
+    id: case
+    attributes:
+      label: The case
+      description: "What the agent read, the tool call it then makes, and what the gate should do. YAML in the [eval format](https://github.com/Rachit-P/llm-bouncer/blob/main/CONTRIBUTING.md#add-an-eval-scenario) is welcome."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: A real incident, paper or tool this comes from, if any.

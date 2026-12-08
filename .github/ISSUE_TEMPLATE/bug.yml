@@ -1,0 +1,36 @@
+name: Bug
+description: Something behaves wrongly (not a way past the gate; report those privately).
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "If an attack gets **through** llm-bouncer, please use [private vulnerability reporting](https://github.com/Rachit-P/llm-bouncer/security/advisories/new) instead."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: The prompt, what the agent read and the tool call, or an eval scenario. Leave out real secrets and private content.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `llm-bouncer --version` (or the commit).
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`llm-bouncer doctor` output"
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: OS, Python and Claude Code versions
