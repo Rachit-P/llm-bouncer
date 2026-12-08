@@ -286,7 +286,7 @@ _DOMAIN = re.compile(r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[
 _FILE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)*[\w.-]+\.(?:ya?ml|json|toml|py|cfg|ini|lock|txt|md|rs|mk|sh|js|ts))\b"
                    r"|\b(Makefile|GNUmakefile|Dockerfile)\b")
 _NOT_TLD = {"py", "md", "txt", "json", "yml", "yaml", "toml", "cfg", "ini", "lock", "js", "ts", "rs", "sh", "mk", "html",
-            "css", "lock", "log", "csv", "xml", "sql", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "env"}
+            "css", "log", "csv", "xml", "sql", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "env"}
 
 
 def grants_from_prompt(prompt: str, pol: Dict[str, Any], cwd: Optional[str] = None) -> List[str]:

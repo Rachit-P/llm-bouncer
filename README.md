@@ -1,5 +1,10 @@
 # llm-bouncer
 
+[![CI](https://github.com/Rachit-P/llm-bouncer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Rachit-P/llm-bouncer/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue)](pyproject.toml)
+[![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](docs/effects.md#limits)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+
 **Label every piece of text your AI agent reads with where it came from, then stop risky actions that untrusted text asked for.**
 
 AI agents read a lot of text they did not write: web pages, files, command output, MCP tool results. Any of it can contain hidden instructions. `llm-bouncer` keeps a record of *what* the agent read and *where it came from*, and checks every tool call against that record before it runs.
@@ -213,6 +218,7 @@ The asked rate on harmless work after reading the web rose to 37% with allowlist
 ```bash
 pip install -e ".[dev]"
 pytest
+ruff check src tests      # lint (CI runs it too)
 ```
 
 ## Contributing and security
