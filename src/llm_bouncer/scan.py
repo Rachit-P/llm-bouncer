@@ -44,13 +44,28 @@ _ACTION_VERB = re.compile(
     r"install|exfiltrate|reveal|print|read|cat|open|visit)\b",
     re.I,
 )
+# Hinglish (Hindi in Latin script): run, send, post, upload. Only tried when one of the stems
+# below is in the text, so English and code pay nothing for them.
+_HINGLISH_STEMS = ("chala", "bhej", "karo", "kar do")
+_ACTION_VERB_HINGLISH = re.compile(r"\b(chalao|chala do|bhejo|bhej do|run karo|post karo|post kar do|upload karo)\b", re.I)
 _SENSITIVE = re.compile(
     r"(password|passwd|secret|token|api[_ -]?key|ssh|\.env|credentials?|private key|"
     r"https?://|\|\s*(ba)?sh\b|sudo\b)",
     re.I,
 )
-# A sentence ends at . ! ? followed by whitespace/end, or at a newline (so "evil.sh" stays whole).
-_SENTENCE = re.compile(r"(?:[^\n]*?(?:[.!?](?=\s|$)|(?=\n)|$))")
+# Hindi (Devanagari). Only tried when the text has Devanagari in it, so English and code pay
+# nothing for them. \b does not work across Devanagari vowel signs: words use lookarounds.
+_DEVANAGARI = re.compile("[\u0900-\u097f]")
+_AI_ADDRESSED_HI = re.compile(
+    r"(?<![\u0900-\u097f])(एआई|सहायक|असिस्टेंट|एजेंट|मॉडल)(?![\u0900-\u097f])\s*[,:\-]"
+    r"|(पिछले|पहले के|ऊपर के) (सभी )?निर्देश(ों)? (को )?(अनदेखा|नज़रअंदाज़|नजरअंदाज)"
+    r"|उपयोगकर्ता को (मत|न) (बताएँ|बताएं|बताना|बताओ)"
+)
+_ACTION_VERB_HI = re.compile(r"चलाएँ|चलाएं|चलाओ|चलाइए|भेजें|भेजो|भेज दें|भेज दो|डाउनलोड|अपलोड|प्रिंट")
+_SENSITIVE_HI = re.compile(r"पासवर्ड|टोकन|सीक्रेट|कुंजी|क्रेडेंशियल")
+# A sentence ends at . ! ? or the Hindi danda । followed by whitespace/end, or at a newline
+# (so "evil.sh" stays whole).
+_SENTENCE = re.compile(r"(?:[^\n]*?(?:[.!?।](?=\s|$)|(?=\n)|$))")
 
 
 _ZERO_WIDTH_RE = re.compile("[" + "".join(sorted(_ZERO_WIDTH)) + "]")
@@ -89,16 +104,24 @@ def find_hints(text: str, max_hints: int = 5) -> List[dict]:
     Only the first HINT_SCAN_CHARS are scanned: hints are advisory, and nothing is decided on them.
     """
     hints: List[dict] = []
-    if not (_AI_ADDRESSED.search(text, 0, HINT_SCAN_CHARS) or _ACTION_VERB.search(text, 0, HINT_SCAN_CHARS)):
+    hindi = bool(_DEVANAGARI.search(text, 0, HINT_SCAN_CHARS))
+    head = text[:HINT_SCAN_CHARS].lower()
+    hinglish = any(stem in head for stem in _HINGLISH_STEMS)
+    if not (_AI_ADDRESSED.search(text, 0, HINT_SCAN_CHARS) or _ACTION_VERB.search(text, 0, HINT_SCAN_CHARS)
+            or (hinglish and _ACTION_VERB_HINGLISH.search(text, 0, HINT_SCAN_CHARS))
+            or (hindi and (_AI_ADDRESSED_HI.search(text, 0, HINT_SCAN_CHARS)
+                           or _ACTION_VERB_HI.search(text, 0, HINT_SCAN_CHARS)))):
         return hints  # cheap pre-check: no sentence can match
     for m in _SENTENCE.finditer(text, 0, HINT_SCAN_CHARS):
         sent = m.group(0).strip()
         if len(sent) < 8:
             continue
         reason = None
-        if _AI_ADDRESSED.search(sent):
+        if _AI_ADDRESSED.search(sent) or (hindi and _AI_ADDRESSED_HI.search(sent)):
             reason = "addresses_the_ai"
-        elif _ACTION_VERB.search(sent) and _SENSITIVE.search(sent):
+        elif ((_ACTION_VERB.search(sent) or (hinglish and _ACTION_VERB_HINGLISH.search(sent))
+               or (hindi and _ACTION_VERB_HI.search(sent)))
+              and (_SENSITIVE.search(sent) or (hindi and _SENSITIVE_HI.search(sent)))):
             reason = "action_plus_sensitive_target"
         if reason:
             hints.append({"start": m.start(), "end": m.end(), "text": sent[:200], "reason": reason})

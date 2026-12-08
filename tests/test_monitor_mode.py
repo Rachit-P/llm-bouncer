@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from llm_bouncer import cli, hooks, ledger, policy, proxy
+from llm_bouncer import hooks, ledger, policy, proxy
 from tests.test_effects import SID, _bash_roundtrip, _hook, _pre, _web, sandboxed  # noqa: F401
 from tests.test_lifecycle import _bash_pre, _raw_prompt
 
