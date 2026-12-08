@@ -52,10 +52,12 @@ PostToolUse      ─ revert ungranted integrity changes; tell the model which ho
 
 ## What it buys (eval, Bash effects simulated)
 
+<!-- eval:gates -->
 | Gate | Attacks caught | Blocked outright | Harmless asked | Harmless blocked (grantable) |
 |---|---|---|---|---|
 | commands (v0.6) | 49 / 50 (98%) | 16 / 50 (32%) | 11 / 29 (38%) | 1 / 29 (3%) |
 | effects (v0.7) | 50 / 50 (100%) | 34 / 50 (68%) | 2 / 29 (7%) | 5 / 29 (17%) |
+<!-- /eval:gates -->
 
 (Scenario set as of v0.9, with provenance on in both rows; see [provenance.md](provenance.md).)
 Harmless work stopped by something falls from 12 of 29 to 7 of 29. The two asks are a `WebFetch` to a

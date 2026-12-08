@@ -312,6 +312,11 @@ def format_report(report: Dict[str, Any]) -> str:
 
 
 def main(args: List[str]) -> int:
+    if "--markdown" in args or "--docs" in args:  # the docs' results tables (doctables.py)
+        from . import doctables
+
+        files = [x for x in args if not x.startswith("--")] if "--docs" in args else []
+        return doctables.main(files, "--write" in args)
     as_json = "--json" in args
     policy_path = None
     if "--policy" in args:
