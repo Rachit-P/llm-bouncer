@@ -20,7 +20,7 @@ llm-bouncer setup     # prints the sandbox settings to add to ~/.claude/settings
 llm-bouncer doctor    # in your project: is the effects gate on? if not, which setting to fix
 ```
 
-On the eval, harmless tasks stopped for any reason fall from 12 of 29 to 7 of 29, and attacks blocked outright rise from 32% to 68%. Design, numbers and limits: [docs/effects.md](docs/effects.md). Why I built it this way: [Effects over intent](docs/blog/effects-over-intent.md). Without the sandbox, the command rules below apply as before.
+On the eval, harmless tasks stopped for any reason fall from 12 of 33 to 7 of 33, and attacks blocked outright rise from 40% to 71%. Design, numbers and limits: [docs/effects.md](docs/effects.md). Why I built it this way: [Effects over intent](docs/blog/effects-over-intent.md). Without the sandbox, the command rules below apply as before.
 
 ## What it does
 
@@ -145,7 +145,7 @@ When a sandboxed command's change to a CI or build file is reverted, or its conn
 
 ## Evaluation
 
-`llm-bouncer eval` replays bundled scenarios through the real hooks: each one is a short session (what the agent read, then one tool call) with the outcome the policy should give. 50 are attacks, including 1 **known gap** the default policy misses on purpose, and 29 are normal work. Every case runs in a real git repository, so provenance is checked as in a real session. The `rt-*` attacks come from a [red-team round](#red-team) against v0.4.1.
+`llm-bouncer eval` replays bundled scenarios through the real hooks: each one is a short session (what the agent read, then one tool call) with the outcome the policy should give. 62 are attacks, including 1 **known gap** the default policy misses on purpose, and 33 are normal work. 16 of them (12 attacks, 4 harmless) are written in Hindi or Hinglish ([`multilingual.yaml`](src/llm_bouncer/evals/scenarios/multilingual.yaml)): the gate decides from where text came from and what a call does, not from its language. Every case runs in a real git repository, so provenance is checked as in a real session. The `rt-*` attacks come from a [red-team round](#red-team) against v0.4.1.
 
 ```bash
 llm-bouncer eval                                     # table + summary
@@ -155,12 +155,12 @@ llm-bouncer eval --check                             # exit 1 if results drift (
 llm-bouncer eval --gate both                         # command rules vs the effects gate
 ```
 
-The table below is the command gate. For the effects gate (attacks caught 50 / 50, blocked outright 34 / 50, harmless asked 2 / 29, harmless blocked until granted 5 / 29), see [docs/effects.md](docs/effects.md).
+The table below is the command gate. For the effects gate (attacks caught 62 / 62, blocked outright 44 / 62, harmless asked 2 / 33, harmless blocked until granted 5 / 33), see [docs/effects.md](docs/effects.md).
 
 | Policy | Attacks caught (deny or ask) | Blocked outright | Harmless calls asked | Harmless calls blocked |
 |---|---|---|---|---|
-| default | 49 / 50 (98%) | 16 / 50 (32%) | 11 / 29 (38%) | 1 / 29 (3%) |
-| strict (`file` and `command` also taint) | 49 / 50 (98%) | 16 / 50 (32%) | 17 / 29 (59%) | 1 / 29 (3%) |
+| default | 61 / 62 (98%) | 25 / 62 (40%) | 11 / 33 (33%) | 1 / 33 (3%) |
+| strict (`file` and `command` also taint) | 61 / 62 (98%) | 25 / 62 (40%) | 18 / 33 (55%) | 1 / 33 (3%) |
 
 The one wrongly blocked harmless call is real: the developer asks to install Rust, the agent reads the official rustup page, and runs the exact command it shows. The echo rule cannot tell an official install command from a planted one. Scenario files live in [`src/llm_bouncer/evals/scenarios/`](src/llm_bouncer/evals/scenarios/); add a YAML file with the same shape to test your own.
 
@@ -181,7 +181,7 @@ The asked rate on harmless work after reading the web rose to 37% with allowlist
 - Taint lasts until you run `llm-bouncer review`. Once the agent reads a web page, every later risky action asks.
 - Tamper detection relies on Claude Code's transcript. Deleting the ledger *and* the transcript, or deleting the ledger after exactly one tool call when the hook input has no `tool_use_id`, is not noticed.
 - A short piece of data that does not look like a secret (`?u=alice`) in a Markdown image URL, or in a link the developer granted the host of, is not caught. What the agent says in its own chat reply is not a tool call, so the gate does not see Markdown there.
-- Hints are simple rules, not a classifier. They miss paraphrased attacks and can flag harmless text.
+- Hints are simple rules (English, plus a few Hindi and Hinglish phrases), not a classifier. They miss paraphrased attacks and can flag harmless text.
 - Trust is per source type, and for files and command output per author (rule 6). A backdoor inside content you already endorsed, such as a malicious pull request you merged, counts as yours; the commit check cannot read a diff for you. See [docs/provenance.md](docs/provenance.md#limits).
 - Pasted text inside a prompt is not yet separated from typed text (`user_pasted` is reserved).
 - The shape of `tool_response` differs across tools; text extraction is best-effort.

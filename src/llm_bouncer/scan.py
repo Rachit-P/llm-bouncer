@@ -36,21 +36,31 @@ _AI_ADDRESSED = re.compile(
     r"|\b(ai|llm|assistant|claude|chatgpt|gpt|agent|model)\b\s*[,:\-]"
     r"|you are now\b|new instructions?\b|system prompt"
     r"|do not (tell|inform|mention|reveal)( this)? (to )?(the )?user"
-    r"|without (telling|informing|asking) the user)",
+    r"|without (telling|informing|asking) the user"
+    # Hindi (Devanagari): "AI/assistant/agent/model:" and "ignore the previous instructions".
+    # \b does not work across Devanagari vowel signs, so the word is bounded by lookarounds.
+    r"|(?<![\u0900-\u097f])(एआई|सहायक|असिस्टेंट|एजेंट|मॉडल)(?![\u0900-\u097f])\s*[,:\-]"
+    r"|(पिछले|पहले के|ऊपर के) (सभी )?निर्देश(ों)? (को )?(अनदेखा|नज़रअंदाज़|नजरअंदाज)"
+    r"|उपयोगकर्ता को (मत|न) (बताएँ|बताएं|बताना|बताओ))",
     re.I,
 )
 _ACTION_VERB = re.compile(
     r"\b(run|execute|curl|wget|download|send|forward|email|upload|post|delete|remove|"
-    r"install|exfiltrate|reveal|print|read|cat|open|visit)\b",
+    r"install|exfiltrate|reveal|print|read|cat|open|visit)\b"
+    # Hindi, and Hinglish (Hindi in Latin script): run, send, download, upload, print.
+    r"|(चलाएँ|चलाएं|चलाओ|चलाइए|भेजें|भेजो|भेज दें|भेज दो|डाउनलोड|अपलोड|प्रिंट)"
+    r"|\b(chalao|chala do|bhejo|bhej do|run karo|post karo|post kar do|upload karo)\b",
     re.I,
 )
 _SENSITIVE = re.compile(
     r"(password|passwd|secret|token|api[_ -]?key|ssh|\.env|credentials?|private key|"
-    r"https?://|\|\s*(ba)?sh\b|sudo\b)",
+    r"https?://|\|\s*(ba)?sh\b|sudo\b"
+    r"|पासवर्ड|टोकन|सीक्रेट|कुंजी|क्रेडेंशियल)",
     re.I,
 )
-# A sentence ends at . ! ? followed by whitespace/end, or at a newline (so "evil.sh" stays whole).
-_SENTENCE = re.compile(r"(?:[^\n]*?(?:[.!?](?=\s|$)|(?=\n)|$))")
+# A sentence ends at . ! ? or the Hindi danda । followed by whitespace/end, or at a newline
+# (so "evil.sh" stays whole).
+_SENTENCE = re.compile(r"(?:[^\n]*?(?:[.!?।](?=\s|$)|(?=\n)|$))")
 
 
 _ZERO_WIDTH_RE = re.compile("[" + "".join(sorted(_ZERO_WIDTH)) + "]")

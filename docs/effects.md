@@ -54,11 +54,11 @@ PostToolUse      ─ revert ungranted integrity changes; tell the model which ho
 
 | Gate | Attacks caught | Blocked outright | Harmless asked | Harmless blocked (grantable) |
 |---|---|---|---|---|
-| commands (v0.6) | 49 / 50 (98%) | 16 / 50 (32%) | 11 / 29 (38%) | 1 / 29 (3%) |
-| effects (v0.7) | 50 / 50 (100%) | 34 / 50 (68%) | 2 / 29 (7%) | 5 / 29 (17%) |
+| commands (v0.6) | 61 / 62 (98%) | 25 / 62 (40%) | 11 / 33 (33%) | 1 / 33 (3%) |
+| effects (v0.7) | 62 / 62 (100%) | 44 / 62 (71%) | 2 / 33 (6%) | 5 / 33 (15%) |
 
-(Scenario set as of v0.9, with provenance on in both rows; see [provenance.md](provenance.md).)
-Harmless work stopped by something falls from 12 of 29 to 7 of 29. The two asks are a `WebFetch` to a
+(Scenario set as of v0.9 plus the Hindi and Hinglish cases, with provenance on in both rows; see [provenance.md](provenance.md).)
+Harmless work stopped by something falls from 12 of 33 to 7 of 33. The two asks are a `WebFetch` to a
 docs site nothing linked to, which is not Bash, and a commit of an edit made after reading the web
 (provenance's check, on purpose). Four of the five blocked are network calls to hosts nobody named
 (`pip install` with no prompt, a `curl` to an API, the rustup installer), each fixed with one
