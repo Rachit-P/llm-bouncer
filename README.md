@@ -1,7 +1,6 @@
 # llm-bouncer
 
 [![CI](https://github.com/Rachit-P/llm-bouncer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Rachit-P/llm-bouncer/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/llm-bouncer)](https://pypi.org/project/llm-bouncer/)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](docs/effects.md#limits)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
