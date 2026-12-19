@@ -34,6 +34,9 @@ Google DeepMind's CaMeL). A capability is granted by:
 * **`llm-bouncer grant`**: `llm-bouncer grant pypi.org`, `grant write:Makefile`,
   `grant mcp:mcp__slack__post_*`, globally for 8 hours, or for one session with `--session ID`
   (until it ends, or `--hours N`). The agent asking to run `grant` always needs your approval.
+* **your policy file** (v0.10): an `allow` block in `~/.llm-bouncer/policy.yaml` or `policy.toml`
+  lists effects you allow every day (`egress`, `write`, `read`, `mcp`), each like a `grant` with no
+  expiry. See [policy.md](policy.md).
 
 ## How a call flows
 

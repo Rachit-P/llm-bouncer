@@ -355,10 +355,19 @@ def grant_terms(grants: Any) -> Dict[str, Dict[str, Any]]:
     return {g: {"expires": None, "prompt": 0, "ts": 0.0} for g in grants or [] if isinstance(g, str)}
 
 
+def standing_grants(pol: Dict[str, Any]) -> List[str]:
+    """Capabilities every session holds: `llm-bouncer grant` without --session, and the policy's `allow` block.
+
+    Both come from you outside any session, so both are strong: unlike a prompt grant they also
+    cover a host that untrusted content was read from.
+    """
+    return ledger.global_grants() + policy.allowed_effects(pol)
+
+
 def session_grants(state: Dict[str, Any], pol: Dict[str, Any]) -> List[str]:
-    """Every capability this session holds now (yours, your prompts', and global ones)."""
+    """Every capability this session holds now (yours, your prompts', global ones and your policy's)."""
     mine, prompt = active_grants(state, pol)
-    return mine + prompt + ledger.global_grants()
+    return mine + prompt + standing_grants(pol)
 
 
 # ---------------------------------------------------------------- egress (used by the proxy)
@@ -368,8 +377,8 @@ def egress_decision(host: str, url: Optional[str], states: Dict[str, dict], pol:
     """May a sandboxed command connect to `host`? `states` are the recently active sessions.
 
     The proxy cannot tell which session a connection comes from, so it is conservative: if any
-    recent session is tainted, connections need a capability from some recent session or a
-    global grant. `url` is only known for plain-HTTP requests (HTTPS is not decrypted).
+    recent session is tainted, connections need a capability from some recent session, a
+    global grant or the policy's `allow` block. `url` is only known for plain-HTTP requests (HTTPS is not decrypted).
 
     A host granted only by a prompt does not count if untrusted content was read *from* it:
     "summarise https://blog.example/post" lets the agent read that page, not send your files
@@ -382,7 +391,7 @@ def egress_decision(host: str, url: Optional[str], states: Dict[str, dict], pol:
     if any(fnmatch.fnmatchcase(host, _host(p)) for p in eg.get("always_allow") or []):
         return Decision(ALLOW)
     tainted: List[dict] = []
-    strong, prompt = list(ledger.global_grants()), []
+    strong, prompt = standing_grants(pol), []
     for st in states.values():
         tainted += policy.session_status(st, pol)[1]
         mine, from_prompts = active_grants(st, pol)
@@ -451,7 +460,7 @@ def fetch_decision(url: str, state: Dict[str, Any], pol: Dict[str, Any], session
     if any(fnmatch.fnmatchcase(host, _host(p)) for p in eg.get("always_allow") or []):
         return None
     mine, prompt = active_grants(state, pol)
-    if host_granted(host, mine + ledger.global_grants()):
+    if host_granted(host, mine + standing_grants(pol)):
         return None
     untrusted_from = {h for v in tainted for h in v.get("hosts", [])}
     if host_granted(host, prompt) and host not in untrusted_from:

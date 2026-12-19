@@ -31,8 +31,12 @@ STATUS_HOST = "llm-bouncer.status.invalid"  # .invalid never resolves, so this n
 def identity() -> Dict[str, object]:
     """What this proxy process is. Fixed when it starts: the code it runs and the environment of
     the hook that spawned it (ledger folder, policy file)."""
+    try:
+        pol_path = str(policy._policy_path() or "built-in")
+    except policy.PolicyError as exc:  # two policy files: connections fail closed in _policy()
+        pol_path = f"error: {exc}"
     return {"name": "llm-bouncer", "version": __version__, "ledger_dir": str(ledger.ledger_dir()),
-            "policy": str(policy._policy_path() or "built-in"), "pid": os.getpid()}
+            "policy": pol_path, "pid": os.getpid()}
 
 
 def _log(host: str, port: int, decision: policy.Decision, kind: str, mode: str = "enforce") -> None:

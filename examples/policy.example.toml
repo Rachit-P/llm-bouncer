@@ -1,0 +1,23 @@
+# llm-bouncer policy in TOML. Save it as ~/.llm-bouncer/policy.toml (or point LLM_BOUNCER_POLICY at
+# it). Only the keys set here change; everything else keeps the default. Keep one policy file:
+# a policy.yaml next to this one is an error, so it is clear which rules apply.
+# Check it before installing: llm-bouncer policy check examples/policy.example.toml
+# Write regexes as 'single-quoted' literal strings so backslashes stay as they are.
+
+mode = "enforce"   # or "monitor" to only record what would have happened
+
+# Effects allowed ahead of time, in every session, even after untrusted content.
+# Each entry works like `llm-bouncer grant TARGET` with no expiry.
+[allow]
+# Hosts sandboxed commands may connect to and WebFetch may fetch.
+egress = ["pypi.org", "files.pythonhosted.org", "*.npmjs.org", "api.github.com"]
+# CI, build and test-setup files a sandboxed command may change without a revert.
+write = ["package.json", "package-lock.json", "pyproject.toml", "uv.lock"]
+# Secret files that may be read without asking.
+read = []
+# MCP tools that may act without asking (by tool name; globs allowed within one server).
+mcp = ["mcp__github__create_pull_request", "mcp__linear__create_issue"]
+
+[egress]
+grant_hours = 8
+always_deny = ["*.ngrok.io", "*.ngrok-free.app", "webhook.site"]
