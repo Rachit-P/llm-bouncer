@@ -208,6 +208,19 @@ integrity_paths: [".github/workflows/*", ".github/actions/*/action.y*ml", ".gitl
   "Cargo.toml", "build.rs", ".cargo/config.toml", "Dockerfile", "docker-compose.yml", ".pre-commit-config.yaml",
   ".envrc", "CLAUDE.md", "AGENTS.md", ".cursorrules"]
 
+# Effects you allow ahead of time, in every session, even after untrusted content: policy as
+# config instead of typing `llm-bouncer grant` each time. Same targets as `grant`, with no expiry:
+#   egress: hosts the sandbox may connect to and WebFetch may fetch ("pypi.org", "*.npmjs.org")
+#   write:  CI, build and test-setup files a sandboxed command may change without a revert, and
+#           sensitive files Write/Edit may change without asking ("package.json", ".github/workflows/*")
+#   read:   secret files that may be read without asking ("~/.aws/config")
+#   mcp:    MCP tools that may act without asking ("mcp__github__create_pull_request", "mcp__linear__*")
+# Like a `grant`, an allowed host counts even if untrusted content came from it. It lifts nothing
+# else: a URL carrying a secret is still blocked, egress.always_deny still wins, and shipping
+# unendorsed content still asks. Patterns that match everything ("*") are refused.
+# Put it in your own policy file; a project cannot set it. `llm-bouncer policy` lists what is allowed.
+allow: {}
+
 # What a typed prompt grants. A URL or domain you type grants egress to its host; a file you name
 # grants writing it. Words that match an intent grant its list. "@git-remotes" means the hosts of
 # this repo's git remotes. Pasted prompts with hidden content grant nothing.

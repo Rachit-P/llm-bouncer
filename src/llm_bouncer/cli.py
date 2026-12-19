@@ -124,6 +124,11 @@ def grants(args: List[str]) -> int:
     for g in sorted(ledger.global_grant_rows(now), key=lambda g: g["expires"]):
         kind, _, value = g["target"].partition(":")
         rows.append(["global", kind, f"expires {messages.until(g['expires'] - now)}", value])
+    try:
+        allowed = policy.allowed_effects(policy.load_policy())
+    except policy.PolicyError:
+        allowed = []  # `llm-bouncer doctor` and `policy check` explain a policy that does not load
+    rows += [["policy", kind, "while in your policy", ", ".join(values)] for kind, values in _by_kind(allowed).items()]
     if args:
         state = ledger.read_state(args[0])
         pol = policy.load_policy()
@@ -436,6 +441,8 @@ def doctor(args: List[str]) -> int:
         print(f'    to add the check, put this line in it: {HOOK_MARK} "$@" || exit 1')
     n = len(ledger.global_grant_rows())
     print(f"  {messages.count(n, 'global grant')} active" + ("; `llm-bouncer grants` lists them" if n else ""))
+    n = len(policy.allowed_effects(pol))
+    print(f"  {messages.count(n, 'allowed effect')} in your policy" + ("; `llm-bouncer policy` lists them" if n else ""))
     return 0 if ok else 1
 
 
@@ -470,6 +477,40 @@ def endorse(args: List[str]) -> int:
     return 0
 
 
+def policy_cmd(args: List[str]) -> int:
+    """Which policy file is in use and the effects it allows; `check FILE` validates a file first."""
+    usage = "llm-bouncer policy [check FILE]"
+    if args and args[0] == "check":
+        if len(args) != 2:
+            return _usage(usage)
+        path = args[1]
+        try:
+            pol = policy._parse(path)
+        except (policy.PolicyError, OSError) as exc:
+            print(f"✗ {path}: {exc}")
+            return 1
+        print(f"✓ {path} is a valid policy")
+    elif args:
+        return _usage(usage)
+    else:
+        try:
+            path = str(policy._policy_path() or "built-in default (no ~/.llm-bouncer/policy.yaml or policy.toml)")
+            pol = policy.load_policy()
+        except (policy.PolicyError, OSError) as exc:
+            print(f"✗ policy does not load: {exc}")
+            return 1
+        print(f"policy: {path}")
+        print(f"mode: {policy.mode(pol)}")
+    allowed = policy.allowed_effects(pol)
+    if not allowed:
+        print("No allowed effects. Add an `allow` block to allow some ahead of time (see docs/policy.md).")
+        return 0
+    rows = [[kind, ", ".join(values)] for kind, values in _by_kind(allowed).items()]
+    print("Allowed in every session, even after untrusted content:")
+    print(messages.table(["KIND", "TARGETS"], rows))
+    return 0
+
+
 COMMANDS: Dict[str, Callable[[List[str]], int]] = {
-    "endorse": endorse, "pre-push": pre_push, "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor,
+    "endorse": endorse, "pre-push": pre_push, "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor, "policy": policy_cmd,
 }

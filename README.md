@@ -18,7 +18,7 @@ A shell can spell anything, so judging commands by their text never ends. An inj
 - **Any sandboxed Bash command runs.** `make docs`, `jq … > out.json`, `$(…)` and scripts no longer prompt.
 - **After untrusted content, every network connection needs a capability.** `llm-bouncer proxy` is the sandbox's network proxy; it blocks hosts nobody granted, before DNS, however the command was spelled.
 - **Changes to CI, build and test-setup files are reverted** unless granted (Claude Code's sandbox already protects `.claude/`, `.git/hooks`, `.git/config` and rc files).
-- **Capabilities come only from you, and expire**: your typed prompt ("install requests" grants the package registries, "push" your git remotes, a URL you type its host) for that prompt and the next two, at most 4 hours; or `llm-bouncer grant HOST|write:PATH|mcp:TOOL` for 8 hours, or for one session with `--session`.
+- **Capabilities come only from you**: effects you allow every day go in your policy file's `allow` block, in YAML or TOML ([docs/policy.md](docs/policy.md)); one-off ones expire: your typed prompt ("install requests" grants the package registries, "push" your git remotes, a URL you type its host) for that prompt and the next two, at most 4 hours; or `llm-bouncer grant HOST|write:PATH|mcp:TOOL` for 8 hours, or for one session with `--session`.
 
 ```bash
 llm-bouncer setup     # prints the sandbox settings to add to ~/.claude/settings.json
@@ -70,7 +70,19 @@ Risky calls in a session with no untrusted reading, and harmless calls at any ti
 
 ### Customising
 
-The rules live in [`src/llm_bouncer/policies/default.yaml`](src/llm_bouncer/policies/default.yaml). To change them, write only the keys you want to change to `~/.llm-bouncer/policy.yaml`, or to a file named by `LLM_BOUNCER_POLICY`; every key you leave out keeps its default (see [`examples/policy.strict.yaml`](examples/policy.strict.yaml)). A policy file inside the project is ignored on purpose, because a cloned repo could ship one that turns the gate off. An invalid policy (unknown action, bad regex, missing file) makes the gate **ask** on every call rather than fail silently. Set `LLM_BOUNCER_FAIL_OPEN=1` if you prefer errors to let calls through.
+The rules live in [`src/llm_bouncer/policies/default.yaml`](src/llm_bouncer/policies/default.yaml). To change them, write only the keys you want to change to `~/.llm-bouncer/policy.yaml` (or `policy.toml`: a file ending in `.toml` is read as TOML), or to a file named by `LLM_BOUNCER_POLICY`; every key you leave out keeps its default (see [`examples/policy.strict.yaml`](examples/policy.strict.yaml)). A policy file inside the project is ignored on purpose, because a cloned repo could ship one that turns the gate off. `llm-bouncer policy check FILE` validates a file before you install it, and `llm-bouncer policy` shows the one in use.
+
+**Allowed effects as config.** Instead of typing `llm-bouncer grant` for the hosts, files and MCP tools you use every day, list them once in an `allow` block; each entry works like a `grant` with no expiry, and lifts nothing a grant would not (a secret in a URL is still blocked, shipping unendorsed content still asks). Wildcards that match everything are refused. See [docs/policy.md](docs/policy.md) and [`examples/policy.example.toml`](examples/policy.example.toml).
+
+```toml
+# ~/.llm-bouncer/policy.toml
+[allow]
+egress = ["pypi.org", "files.pythonhosted.org", "*.npmjs.org"]
+write  = ["package.json", ".github/workflows/*"]
+mcp    = ["mcp__github__create_pull_request"]
+```
+
+An invalid policy (unknown action, bad regex, missing file) makes the gate **ask** on every call rather than fail silently. Set `LLM_BOUNCER_FAIL_OPEN=1` if you prefer errors to let calls through.
 
 Calls that touch llm-bouncer itself (its ledger, its policy, `LLM_BOUNCER_*` settings, uninstalling it, or Claude Code's settings files where its hooks live) always ask, even in a session that read nothing untrusted.
 
@@ -91,6 +103,7 @@ llm-bouncer show                 # recent sessions: state, what untrusted conten
 llm-bouncer show <session_id>    # one session's timeline (--all for every event, --json for raw ledger rows)
 llm-bouncer show <session_id> --html  # the same timeline as a page: what was read, when it got tainted, what was stopped
 llm-bouncer grants <session_id>  # active grants, by scope and kind, with expiry
+llm-bouncer policy [check FILE]  # the policy in use and the effects its allow block allows
 llm-bouncer endorse [PATH...]    # list, or vouch for, what the agent wrote after untrusted content
 llm-bouncer setup --git-hook     # in a repo: your own `git push` gets the same check as the agent's
 llm-bouncer doctor               # is the effects gate on in this project, and what to change if not
@@ -209,9 +222,10 @@ The asked rate on harmless work after reading the web rose to 37% with allowlist
 4. **v0.5:** allowlist mode after untrusted content, fail-closed labelling, tamper detection, red-team scenarios.
 5. **v0.6:** explicit session states: sticky tamper detection, fail-closed storage, monotonic taint with `review`, overflow store for echo hashes.
 6. **v0.7:** the effects gate: sandboxed commands run, an egress proxy and integrity revert mediate their effects, capabilities from the typed prompt or `grant`.
-7. **v0.9 (this release):** provenance: trust by who wrote the text, taint that follows writes, and your endorsement before low-integrity code ships, from the agent or (v0.9.1, with a git pre-push hook) from your own terminal.
-8. **Next:** live runs against real models (how often each one is fooled, with and without llm-bouncer).
-9. Pasted-text labelling, plug-in detectors, adapters for other agent frameworks.
+7. **v0.9:** provenance: trust by who wrote the text, taint that follows writes, and your endorsement before low-integrity code ships, from the agent or (v0.9.1, with a git pre-push hook) from your own terminal.
+8. **v0.10 (this release):** policy as config: allowed effects in an `allow` block, YAML or TOML policy files, `llm-bouncer policy`.
+9. **Next:** live runs against real models (how often each one is fooled, with and without llm-bouncer).
+10. Per-project `allow` blocks, pasted-text labelling, plug-in detectors, adapters for other agent frameworks.
 
 ## Development
 

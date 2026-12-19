@@ -1,0 +1,9 @@
+# The same allowed effects as examples/policy.example.toml, in YAML. Save it as
+# ~/.llm-bouncer/policy.yaml. Only the keys set here change; everything else keeps the default.
+allow:
+  egress: [pypi.org, files.pythonhosted.org, "*.npmjs.org", api.github.com]
+  write: [package.json, package-lock.json, pyproject.toml, uv.lock]
+  read: []
+  mcp: [mcp__github__create_pull_request, mcp__linear__create_issue]
+egress:
+  always_deny: ["*.ngrok.io", "*.ngrok-free.app", webhook.site]

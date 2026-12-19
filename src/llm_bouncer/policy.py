@@ -46,8 +46,11 @@ _DEFAULT_PATH = Path(__file__).parent / "policies" / "default.yaml"
 # ---------------------------------------------------------------- loading
 
 
+POLICY_NAMES = ("policy.yaml", "policy.yml", "policy.toml")
+
+
 def _policy_path() -> Optional[Path]:
-    """The user's own policy: $LLM_BOUNCER_POLICY, else ~/.llm-bouncer/policy.yaml.
+    """The user's own policy: $LLM_BOUNCER_POLICY, else ~/.llm-bouncer/policy.yaml (or .yml, or .toml).
 
     A policy inside the project is deliberately NOT read: a cloned repo (or the agent itself)
     could ship one that switches the gate off.
@@ -57,8 +60,35 @@ def _policy_path() -> Optional[Path]:
         return None
     if env:
         return Path(env)  # missing file -> error -> fail closed, so a typo is noticed
-    user = Path.home() / ".llm-bouncer" / "policy.yaml"
-    return user if user.exists() else None
+    home = Path.home() / ".llm-bouncer"
+    found = [home / n for n in POLICY_NAMES if (home / n).exists()]
+    if len(found) > 1:
+        # Merging them would hide which file a rule came from; picking one would silently ignore
+        # the other. Fail closed so the mix-up is noticed.
+        raise PolicyError(f"more than one policy file in {home}: {', '.join(f.name for f in found)}. Keep one.")
+    return found[0] if found else None
+
+
+def read_policy_file(path: str) -> Dict[str, Any]:
+    """A user policy file as a mapping: TOML when it ends in .toml, YAML otherwise."""
+    text = Path(path).read_text(encoding="utf-8")
+    if str(path).lower().endswith(".toml"):
+        import tomllib
+
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise PolicyError(f"{path}: not valid TOML: {exc}") from exc
+    else:
+        import yaml  # imported only on a cache miss: it is the slowest import in the package
+
+        try:
+            data = yaml.safe_load(text) or {}
+        except yaml.YAMLError as exc:
+            raise PolicyError(f"{path}: not valid YAML: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PolicyError(f"{path}: policy must be a mapping")
+    return data
 
 
 def _default_text() -> str:
@@ -102,6 +132,7 @@ def _validate(pol: Dict[str, Any]) -> Dict[str, Any]:
         for g in intent.get("grants") or []:
             if not isinstance(g, str) or g.split(":", 1)[0] not in ("egress", "write", "read", "mcp") or ":" not in g:
                 raise PolicyError(f"intent grant must look like egress:HOST, write:PATH, read:PATH or mcp:TOOL, got {g!r}")
+    pol["allow"] = _validate_allow(pol.get("allow"))
     try:
         for patterns in (pol.get("bash_risky") or {}).values():
             for p in patterns or []:
@@ -119,13 +150,88 @@ def _parse(path: Optional[str]) -> Dict[str, Any]:
 
     pol = yaml.safe_load(_default_text()) or {}
     if path:
-        user = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-        if not isinstance(user, dict):
-            raise PolicyError(f"{path}: policy must be a mapping")
         # Top-level keys override the defaults, so a short file only changes what it names
         # instead of silently dropping every rule it leaves out.
-        pol.update(user)
+        pol.update(read_policy_file(path))
     return _validate(pol)
+
+
+# ---------------------------------------------------------------- allowed effects (policy-as-config)
+
+EFFECT_KINDS = ("egress", "write", "read", "mcp")
+_HOST_PATTERN = re.compile(r"(\*\.)?[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*")
+_IP = re.compile(r"[0-9.]+|[0-9a-f:]+")
+
+
+def _allowed_host(value: str) -> str:
+    """`pypi.org`, `*.npmjs.org`, `https://pypi.org/simple`, `pypi.org:443` -> the host pattern."""
+    v = value.strip().lower().rstrip(".")
+    if "://" in v:
+        v = (urlparse(v).hostname or "").rstrip(".")
+    elif v.startswith("[") and "]" in v:
+        v = v[1:v.index("]")]
+    elif v.count(":") == 1:
+        v = v.split(":", 1)[0]
+    if not (_HOST_PATTERN.fullmatch(v) or _IP.fullmatch(v)) or v.strip("*.") == "":
+        raise PolicyError(f"allow.egress: {value!r} is not a host name. Use a host (pypi.org) or one leading "
+                          "wildcard label (*.npmjs.org); to stop asking for every host, set on_fetch_after_taint "
+                          "or remove the proxy from the sandbox instead")
+    return v
+
+
+def _allowed_path(kind: str, value: str) -> str:
+    v = os.path.expanduser(value.strip()).replace("\\", "/")
+    if v.startswith("./"):
+        v = v[2:]
+    if v.strip("*?/.[]") == "":
+        raise PolicyError(f"allow.{kind}: {value!r} would match every file. Name files or folders "
+                          "(package.json, .github/workflows/*)")
+    return v
+
+
+def _allowed_tool(value: str) -> str:
+    v = value.strip()
+    if v.strip("*?") == "" or v in ("mcp__*", "mcp_*"):
+        raise PolicyError(f"allow.mcp: {value!r} would allow every MCP tool. Name a server's tools "
+                          "(mcp__github__create_pull_request, mcp__linear__*)")
+    return v
+
+
+def _validate_allow(raw: Any) -> Dict[str, List[str]]:
+    """The `allow` block: effects you allow ahead of time, as {kind: [pattern, ...]}.
+
+    These are standing capabilities, like `llm-bouncer grant` without an expiry, written down where
+    they can be reviewed and versioned. They lift the same asks and blocks a grant lifts, and
+    nothing more: a URL that carries a secret is still blocked, and shipping unendorsed content
+    still asks.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise PolicyError("allow must be a mapping of effect kinds (egress, write, read, mcp) to lists")
+    out: Dict[str, List[str]] = {}
+    for kind, values in raw.items():
+        if kind not in EFFECT_KINDS:
+            raise PolicyError(f"allow.{kind}: unknown effect kind; use one of {', '.join(EFFECT_KINDS)}")
+        if values is None:
+            continue
+        if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
+            raise PolicyError(f"allow.{kind} must be a list of non-empty strings")
+        if kind == "egress":
+            cleaned = [_allowed_host(v) for v in values]
+        elif kind == "mcp":
+            cleaned = [_allowed_tool(v) for v in values]
+        else:
+            cleaned = [_allowed_path(kind, v) for v in values]
+        if cleaned:
+            out[kind] = list(dict.fromkeys(cleaned))
+    return out
+
+
+def allowed_effects(pol: Dict[str, Any]) -> List[str]:
+    """The policy's `allow` block as grant targets (`egress:pypi.org`, `write:package.json`, ...)."""
+    allow = pol.get("allow") or {}
+    return [f"{kind}:{v}" for kind in EFFECT_KINDS for v in allow.get(kind) or []]
 
 
 def _cache_key(path: Optional[str]) -> str:
