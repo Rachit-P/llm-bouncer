@@ -9,7 +9,7 @@
 
 AI agents read a lot of text they did not write: web pages, files, command output, MCP tool results. Any of it can contain hidden instructions. `llm-bouncer` keeps a record of *what* the agent read and *where it came from*, and checks every tool call against that record before it runs.
 
-> **Status: v0.9.1.** Labelling, a pre-tool-use gate, an evaluation kit and an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model. New in v0.9: **provenance**. Trust follows who wrote the text, not which tool returned it: a file or command output taints only if you did not write or endorse it, what the agent writes after reading untrusted content stays untrusted, and committing or pushing it asks you to check the diff, also when you push it yourself (v0.9.1, `llm-bouncer setup --git-hook`; see [rule 6](#the-rules) and [docs/provenance.md](docs/provenance.md)). On the eval, the effects gate now catches all 50 attacks.
+> **Status: v0.10.1.** Labelling, a pre-tool-use gate, an evaluation kit and an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model. New in v0.9: **provenance**. Trust follows who wrote the text, not which tool returned it: a file or command output taints only if you did not write or endorse it, what the agent writes after reading untrusted content stays untrusted, and committing or pushing it asks you to check the diff, also when you push it yourself (v0.9.1, `llm-bouncer setup --git-hook`; see [rule 6](#the-rules) and [docs/provenance.md](docs/provenance.md)). New in v0.10: **policy as config**, so the effects you allow every day live in an `allow` block in YAML or TOML ([docs/policy.md](docs/policy.md)). On the eval, the effects gate now catches all 50 attacks. Release notes: [CHANGELOG.md](CHANGELOG.md).
 
 ## The effects gate (recommended)
 
@@ -234,6 +234,8 @@ pip install -e ".[dev]"
 pytest
 ruff check src tests      # lint (CI runs it too)
 ```
+
+To release: set the version in `pyproject.toml` and `src/llm_bouncer/__init__.py`, add its section to [CHANGELOG.md](CHANGELOG.md), merge, then push a tag such as `v0.10.1` on `main`. The [release workflow](.github/workflows/release.yml) checks the tag against the version, runs the tests and the eval, and publishes a GitHub release with the wheel, the sdist and that version's notes.
 
 ## Contributing and security
 

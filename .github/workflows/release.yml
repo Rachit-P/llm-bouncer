@@ -1,0 +1,48 @@
+name: release
+
+# Push a version tag on main to publish a GitHub release:
+#   git tag v0.10.1 && git push origin v0.10.1
+# The tag must match the version in pyproject.toml, and CHANGELOG.md must have a section for it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # to create the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]" build
+      - name: Tag matches the package version
+        run: |
+          version="$(python -c 'import llm_bouncer; print(llm_bouncer.__version__)')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the package version $version"
+            exit 1
+          fi
+      - run: pytest
+      - run: llm-bouncer eval --gate both --check
+      - name: Build the wheel and sdist
+        run: python -m build
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error file=CHANGELOG.md::No section for $version"
+            exit 1
+          fi
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "llm-bouncer $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
