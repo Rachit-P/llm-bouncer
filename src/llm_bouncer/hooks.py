@@ -20,6 +20,7 @@ Claude Code runs a hook as a command, passes JSON on stdin, and reads JSON from 
     llm-bouncer pre-push REMOTE URL   # the git pre-push hook itself (git runs it)
     llm-bouncer eval [PATH] [--policy FILE] [--json] [--check]  # score the gate on attack/harmless scenarios
     llm-bouncer eval --markdown | --docs FILE... [--write]  # the results tables for the docs; check or update them
+    llm-bouncer --version         # print the installed version
 
 Set `mode: monitor` in your policy (or LLM_BOUNCER_MODE=monitor) to record what would have been
 denied, asked, reverted or blocked without enforcing any of it.
@@ -606,6 +607,11 @@ _HOOKS: Dict[str, Callable[[List[str]], int]] = {
 def main(argv: Optional[list] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     cmd = args[0] if args else ""
+    if cmd in ("--version", "-V", "version"):
+        from . import __version__
+
+        print(f"llm-bouncer {__version__}")
+        return 0
     if cmd == "eval":  # outside the try: eval failures must fail loudly (CI), unlike the hooks
         from .evals import runner
 

@@ -147,10 +147,17 @@ def test_gate_cost_does_not_grow_with_session_length():
 
 
 def test_large_output_labels_quickly():
+    # One wall-clock sample on a shared CI runner (macOS especially) also measures first-call setup and
+    # whatever else the machine is doing, and once took 0.44 s. Warm up, then keep the best of three: a real
+    # slowdown in labelling makes every run slow, while a scheduling hiccup only slows one.
     text = "x = 1  # some code line here.\n" * 40000  # 1.2 MB
-    t = time.time()
-    hooks.label_tool_result({"session_id": SID, "tool_name": "Bash", "tool_input": {}, "tool_response": {"stdout": text}})
-    assert time.time() - t < 0.4
+    hooks.label_tool_result({"session_id": SID, "tool_name": "Bash", "tool_input": {}, "tool_response": {"stdout": "warm up"}})
+    timings = []
+    for _ in range(3):
+        t = time.perf_counter()
+        hooks.label_tool_result({"session_id": SID, "tool_name": "Bash", "tool_input": {}, "tool_response": {"stdout": text}})
+        timings.append(time.perf_counter() - t)
+    assert min(timings) < 0.4, timings
 
 
 def test_hooks_do_not_import_yaml_or_dataclasses_on_cache_hit():
