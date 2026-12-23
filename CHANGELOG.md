@@ -6,6 +6,9 @@ Each version links to the pull requests that made it. Tagging `vX.Y.Z` on `main`
 
 ## [Unreleased]
 
+### Added
+- `llm-bouncer setup --write` merges the hooks and sandbox settings into `~/.claude/settings.json`, keeping your own settings and a backup, instead of asking you to paste JSON.
+
 ## [0.10.1] - 2026-12-20
 
 ### Added

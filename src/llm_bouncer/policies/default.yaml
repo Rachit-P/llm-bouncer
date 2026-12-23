@@ -111,6 +111,8 @@ bouncer_paths:
   - '\b(pip3?|pipx|uv|conda|python3?\s+-m\s+pip)\b.*\b(uninstall|remove)\b.*\bllm[-_]bouncer\b'
   # `llm-bouncer review` / `grant` / `endorse` clear taint, add capabilities or vouch for content: only the developer may do that.
   - '\bllm[-_]bouncer(\.hooks)?\s+(review|grant|endorse)\b'
+  # `setup --write` edits the Claude Code settings below.
+  - '\bllm[-_]bouncer(\.hooks)?\s+setup\b.*--write\b'
   # Claude Code settings hold the hooks themselves: removing them switches the gate off.
   - '(^|[\s/''"=>])\.claude/settings(\.local)?\.json\b'
   - '(^|[\s/''"=>])\.claude\.json\b'

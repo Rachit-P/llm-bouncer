@@ -9,13 +9,14 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import sys
 import time
 import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import effects, ledger, messages, policy, report
+from . import effects, install, ledger, messages, policy, report
 from .textnorm import one_line
 
 
@@ -231,29 +232,42 @@ def pre_push(args: List[str]) -> int:
 def setup(args: List[str]) -> int:
     if args == ["--git-hook"]:
         return install_git_hook(os.getcwd())
+    if args == ["--write"]:
+        return write_settings()
     if args:
-        return _usage("llm-bouncer setup [--git-hook]")
-    port = effects.proxy_port(policy.load_policy())
-    settings = {
-        "sandbox": {
-            "enabled": True,
-            "network": {"httpProxyPort": port, "socksProxyPort": port + 1},
-            # Sandboxed commands may read most of the machine by default; keep credentials out,
-            # and keep llm-bouncer's own state out of reach even if the project is your home folder.
-            "filesystem": {
-                "denyRead": ["~/.ssh", "~/.aws", "~/.config/gcloud", "~/.netrc", "~/.git-credentials"],
-                "denyWrite": [str(ledger.ledger_dir())],
-            },
-        }
-    }
-    settings["hooks"] = effects.hook_settings()
-    print("Add this to ~/.claude/settings.json (merge with your existing \"sandbox\" and \"hooks\" keys):\n")
-    print(json.dumps(settings, indent=2))
+        return _usage("llm-bouncer setup [--write | --git-hook]")
+    print("Add this to ~/.claude/settings.json (merge with your existing \"sandbox\" and \"hooks\" keys),")
+    print("or run `llm-bouncer setup --write` to merge it for you:\n")
+    print(json.dumps(install.wanted_settings(policy.load_policy()), indent=2))
     print("\nThe hooks start the proxy when needed; or run `llm-bouncer proxy` yourself.")
     print("Sandboxed Bash calls then run without command rules; llm-bouncer decides their network and file effects.")
     print("Both proxy ports must point at llm-bouncer, or Bash falls back to the command rules.")
     print("Then run `llm-bouncer doctor` in your project to check that the effects gate is on.")
     print("In each repository, `llm-bouncer setup --git-hook` gives your own `git push` the same check as the agent's.")
+    return 0
+
+
+def write_settings() -> int:
+    """`setup --write`: merge the sandbox and hook settings into ~/.claude/settings.json."""
+    path = install.user_settings_path()
+    try:
+        changes, backup = install.write(path, install.wanted_settings(policy.load_policy()))
+    except (install.SettingsError, OSError) as exc:
+        print(f"llm-bouncer setup --write: {exc}\nNothing was changed.", file=sys.stderr)
+        return 1
+    if not changes:
+        print(f"✓ {path} already has everything llm-bouncer needs")
+    else:
+        print(f"✓ updated {path}")
+        for change in changes:
+            print(f"    {change}")
+        if backup:
+            print(f"  your previous settings: {backup}")
+        print("  Restart Claude Code, then run `llm-bouncer doctor` in your project to check it.")
+    if shutil.which("llm-bouncer") is None:
+        print("✗ `llm-bouncer` is not on your PATH, so Claude Code cannot run the hooks")
+        print("    fix: install it with pipx, or add the folder it is installed in to PATH")
+        return 1
     return 0
 
 

@@ -95,17 +95,18 @@ def hook_settings() -> Dict[str, Any]:
             for event, cmd in HOOKS.items()}
 
 
+def hooked_events(settings: dict) -> List[str]:
+    """Hook events in HOOKS that these settings point at llm-bouncer."""
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return []
+    return [event for event, cmd in HOOKS.items()
+            if re.search(r"\bllm[-_]bouncer(\.hooks)?\s+" + re.escape(cmd) + r"\b", json.dumps(hooks.get(event)))]
+
+
 def missing_hooks(cwd: Optional[str]) -> List[str]:
     """Hook events in HOOKS that no settings file points at llm-bouncer."""
-    found = set()
-    for f in _settings_files(cwd):
-        hooks = _read_json(f).get("hooks")
-        if not isinstance(hooks, dict):
-            continue
-        for event, cmd in HOOKS.items():
-            pat = re.compile(r"\bllm[-_]bouncer(\.hooks)?\s+" + re.escape(cmd) + r"\b")
-            if pat.search(json.dumps(hooks.get(event))):
-                found.add(event)
+    found = {event for f in _settings_files(cwd) for event in hooked_events(_read_json(f))}
     return [e for e in HOOKS if e not in found]
 
 

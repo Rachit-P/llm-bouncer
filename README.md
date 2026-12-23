@@ -21,8 +21,8 @@ A shell can spell anything, so judging commands by their text never ends. An inj
 - **Capabilities come only from you**: effects you allow every day go in your policy file's `allow` block, in YAML or TOML ([docs/policy.md](docs/policy.md)); one-off ones expire: your typed prompt ("install requests" grants the package registries, "push" your git remotes, a URL you type its host) for that prompt and the next two, at most 4 hours; or `llm-bouncer grant HOST|write:PATH|mcp:TOOL` for 8 hours, or for one session with `--session`.
 
 ```bash
-llm-bouncer setup     # prints the sandbox settings to add to ~/.claude/settings.json
-llm-bouncer doctor    # in your project: is the effects gate on? if not, which setting to fix
+llm-bouncer setup --write  # merges the sandbox and hook settings into ~/.claude/settings.json (without --write: prints them)
+llm-bouncer doctor         # in your project: is the effects gate on? if not, which setting to fix
 ```
 
 On the eval, harmless tasks stopped for any reason fall from 12 of 33 to 7 of 33, and attacks blocked outright rise from 40% to 71%. Design, numbers and limits: [docs/effects.md](docs/effects.md). Why I built it this way: [Effects over intent](docs/blog/effects-over-intent.md). Without the sandbox, the command rules below apply as before.
@@ -93,10 +93,13 @@ Put `mode: monitor` in your policy (`~/.llm-bouncer/policy.yaml`) to change noth
 ## Quick start (Claude Code)
 
 ```bash
-pip install -e .          # from a clone of this repo
+pipx install git+https://github.com/Rachit-P/llm-bouncer
+llm-bouncer setup --write    # add the hooks and sandbox settings to ~/.claude/settings.json
 ```
 
-Copy [`examples/settings.example.json`](examples/settings.example.json) into your project's `.claude/settings.json` (or `~/.claude/settings.json`), then use Claude Code as normal. Inspect what was recorded:
+`setup --write` keeps what is already in the file: your other settings and other tools' hooks stay, lists are extended, and it prints each change and saves the previous version next to it. If it cannot merge the file safely (say, it is not valid JSON), it changes nothing and says why. Restart Claude Code, run `llm-bouncer doctor` in your project to check it, then work as normal.
+
+To add only the hooks, without the sandbox, copy [`examples/settings.example.json`](examples/settings.example.json) into your project's `.claude/settings.json` instead. Inspect what was recorded:
 
 ```bash
 llm-bouncer show                 # recent sessions: state, what untrusted content was read, asks and blocks
