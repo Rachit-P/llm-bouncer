@@ -1,5 +1,10 @@
 name: ci
-on: [push, pull_request]
+on:
+  # Not every branch: a pull request's branch would run each job twice, and macOS runners are
+  # scarce enough that GitHub cancels some jobs before they start.
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   lint:
     runs-on: ubuntu-latest

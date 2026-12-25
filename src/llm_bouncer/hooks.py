@@ -14,6 +14,7 @@ Claude Code runs a hook as a command, passes JSON on stdin, and reads JSON from 
     llm-bouncer grants [SESSION_ID]   # list active grants
     llm-bouncer policy [check FILE]   # the policy file in use and the effects its `allow` block allows
     llm-bouncer endorse [PATH...] # you checked these files: their content is yours (no PATH: list what waits)
+    llm-bouncer scan [--strict] [--json] PATH...  # find text hidden in files (- reads stdin)
     llm-bouncer proxy [--port N]  # the egress proxy for Claude Code's sandbox (see `setup`)
     llm-bouncer setup             # print the sandbox settings that turn on the effects gate
     llm-bouncer setup --write     # merge those settings into ~/.claude/settings.json (keeps a backup)

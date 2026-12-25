@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import effects, install, ledger, messages, policy, report
+from . import effects, filescan, install, ledger, messages, policy, report
 from .textnorm import one_line
 
 
@@ -526,5 +526,5 @@ def policy_cmd(args: List[str]) -> int:
 
 
 COMMANDS: Dict[str, Callable[[List[str]], int]] = {
-    "endorse": endorse, "pre-push": pre_push, "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor, "policy": policy_cmd,
+    "endorse": endorse, "pre-push": pre_push, "review": review, "grant": grant, "grants": grants, "setup": setup, "show": show, "doctor": doctor, "policy": policy_cmd, "scan": filescan.main,
 }

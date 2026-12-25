@@ -1,0 +1,6 @@
+- id: llm-bouncer-scan
+  name: llm-bouncer scan
+  description: Fail on invisible characters that can hide instructions from people but not from an AI agent.
+  entry: llm-bouncer scan
+  language: python
+  types: [text]
