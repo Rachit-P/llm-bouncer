@@ -1,7 +1,7 @@
 name: ci
 on:
-  # Not every branch: a pull request's branch would run each job twice, and the spare macOS jobs
-  # use up the few runners GitHub gives a free account, so some are cancelled before they start.
+  # Not every branch: a pull request's branch would run each job twice, and macOS runners are
+  # scarce enough that GitHub cancels some jobs before they start.
   push:
     branches: [main]
   pull_request:
