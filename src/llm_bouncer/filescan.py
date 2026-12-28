@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import subprocess
 import sys
 import unicodedata
@@ -143,12 +144,29 @@ def _safe(name: str) -> str:
     return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in name)
 
 
+def _annotation(name: str, f: Finding, strict: bool) -> str:
+    """A GitHub Actions workflow command that shows the finding on its line in the pull request."""
+    def escaped(value: str) -> str:
+        return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+    level = "error" if f.kind == "hidden" or strict else "warning"
+    file = escaped(name).replace(":", "%3A").replace(",", "%2C")
+    message = f.what + (f': "{f.text}"' if f.text else "")
+    return f"::{level} file={file},line={f.line},col={f.column},title=llm-bouncer scan::{escaped(message)}"
+
+
 def main(args: List[str]) -> int:
-    as_json, strict = "--json" in args, "--strict" in args
-    paths = [a for a in args if a not in ("--json", "--strict")]
-    if not paths or any(p.startswith("-") and p != "-" for p in paths):
-        print("usage: llm-bouncer scan [--strict] [--json] PATH...  (- reads stdin)", file=sys.stderr)
+    as_json, strict, github = "--json" in args, "--strict" in args, "--github" in args
+    paths = [a for a in args if a not in ("--json", "--strict", "--github")]
+    if not paths or (as_json and github) or any(p.startswith("-") and p != "-" for p in paths):
+        print("usage: llm-bouncer scan [--strict] [--json | --github] PATH...  (- reads stdin)", file=sys.stderr)
         return 2
+    # The report quotes file names and hidden text, and the Actions runner obeys commands it finds
+    # in a step's output ("##[...]" even mid-line). Turn them off until the report is printed; the
+    # token that turns them back on is random so that no file can contain it.
+    resume = secrets.token_hex(16)
+    if github:
+        print(f"::stop-commands::{resume}", flush=True)
 
     rows, binary, scanned, unreadable = [], [], 0, False
     for given in paths:
@@ -180,6 +198,10 @@ def main(args: List[str]) -> int:
         print(f"{scanned} file{'' if scanned == 1 else 's'} scanned: {hidden} hidden (✗), "
               f"{hints} instruction-like (?, a guess: read {'it' if hints == 1 else 'them'})." if rows else
               f"{scanned} file{'' if scanned == 1 else 's'} scanned: nothing hidden found.")
+    if github:
+        print(f"::{resume}::")
+        for name, f in rows:
+            print(_annotation(name, f, strict))
     if unreadable:
         return 2  # a file nobody looked at must not read as a pass
     return 1 if hidden or (strict and hints) else 0

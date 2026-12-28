@@ -9,6 +9,10 @@ Each version links to the pull requests that made it. Tagging `vX.Y.Z` on `main`
 ### Added
 - `llm-bouncer setup --write` merges the hooks and sandbox settings into `~/.claude/settings.json`, keeping your own settings and a backup, instead of asking you to paste JSON.
 - `llm-bouncer scan PATH...` finds text hidden in files (Unicode tag characters, variation selectors, zero-width characters, text-direction controls) and spells it out, with a [pre-commit](https://pre-commit.com) hook, `llm-bouncer-scan`.
+- A GitHub Action (`uses: Rachit-P/llm-bouncer@…`) that runs the scan on pull requests and shows each finding on its line, and `llm-bouncer scan --github`, which prints those annotations.
+
+### Changed
+- `pyproject.toml` names the license in the form setuptools will require from February 2027, so installing from source keeps working.
 
 ## [0.10.1] - 2026-12-20
 

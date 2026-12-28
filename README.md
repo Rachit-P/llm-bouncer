@@ -9,7 +9,7 @@
 
 AI agents read a lot of text they did not write: web pages, files, command output, MCP tool results. Any of it can contain hidden instructions. `llm-bouncer` keeps a record of *what* the agent read and *where it came from*, and checks every tool call against that record before it runs.
 
-> **Status: v0.10.1.** Labelling, a pre-tool-use gate, an evaluation kit and an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model. New in v0.9: **provenance**. Trust follows who wrote the text, not which tool returned it: a file or command output taints only if you did not write or endorse it, what the agent writes after reading untrusted content stays untrusted, and committing or pushing it asks you to check the diff, also when you push it yourself (v0.9.1, `llm-bouncer setup --git-hook`; see [rule 6](#the-rules) and [docs/provenance.md](docs/provenance.md)). New in v0.10: **policy as config**, so the effects you allow every day live in an `allow` block in YAML or TOML ([docs/policy.md](docs/policy.md)). On the eval, the effects gate now catches all 50 attacks. Release notes: [CHANGELOG.md](CHANGELOG.md).
+> **Status: v0.10.1.** Labelling, a pre-tool-use gate, an evaluation kit and an **effects gate**: with Claude Code's sandbox on, shell commands run freely and llm-bouncer mediates what they *do* (network, files that run code later) instead of guessing from what they *say*. Every decision comes from fixed rules, not from a model. New in v0.9: **provenance**. Trust follows who wrote the text, not which tool returned it: a file or command output taints only if you did not write or endorse it, what the agent writes after reading untrusted content stays untrusted, and committing or pushing it asks you to check the diff, also when you push it yourself (v0.9.1, `llm-bouncer setup --git-hook`; see [rule 6](#the-rules) and [docs/provenance.md](docs/provenance.md)). New in v0.10: **policy as config**, so the effects you allow every day live in an `allow` block in YAML or TOML ([docs/policy.md](docs/policy.md)). On the eval, the effects gate now catches all 62 attacks. Release notes: [CHANGELOG.md](CHANGELOG.md).
 
 ## The effects gate (recommended)
 
@@ -144,6 +144,25 @@ repos:
     hooks:
       - id: llm-bouncer-scan
 ```
+
+To run it on every pull request, use it as a GitHub Action. Each finding shows on its line in the diff view, so a reviewer sees what the pull request hides:
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Rachit-P/llm-bouncer@<commit or release tag>
+        with:
+          paths: .          # files or folders, one per line (default: the whole repository)
+          strict: false     # true also fails on instruction-like HTML comments
+```
+
+It needs a Linux or macOS runner. GitHub shows at most 10 errors and 10 warnings per step; the job log has them all. In a CI script of your own, `llm-bouncer scan --github PATH...` prints the same annotations.
 
 ### Seeing a session at a glance
 

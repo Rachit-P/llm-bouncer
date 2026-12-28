@@ -1,0 +1,46 @@
+name: llm-bouncer scan
+description: Find text hidden in files (invisible characters, instructions in HTML comments) before an AI agent reads them, and show it on the pull request.
+author: Rachit-P
+branding:
+  icon: eye-off
+  color: red
+
+inputs:
+  paths:
+    description: Files and folders to scan, one per line. Check out the repository first.
+    default: "."
+  strict:
+    description: '"true" also fails on HTML comments that read like instructions for an AI (a guess, may be wrong).'
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+        update-environment: false   # leave the job's own Python alone
+    # The files being scanned are untrusted. -I keeps Python from importing a json.py or pip.py
+    # that a pull request put in the working directory, and inputs arrive as environment variables
+    # so that they are never read as shell code.
+    - name: Install llm-bouncer
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        SOURCE: ${{ github.action_path }}
+      run: |
+        "$PYTHON" -I -m venv "$RUNNER_TEMP/llm-bouncer"
+        "$RUNNER_TEMP/llm-bouncer/bin/python" -I -m pip install --quiet --disable-pip-version-check "$SOURCE"
+    - name: Scan
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        STRICT: ${{ inputs.strict }}
+      run: |
+        args=(--github)
+        if [ "$STRICT" = "true" ]; then args+=(--strict); fi
+        while IFS= read -r path; do
+          if [ -n "$path" ]; then args+=("$path"); fi
+        done <<< "$PATHS"
+        "$RUNNER_TEMP/llm-bouncer/bin/python" -I -m llm_bouncer.hooks scan "${args[@]}"
